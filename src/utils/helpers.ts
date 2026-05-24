@@ -32,6 +32,7 @@ export function getTypeName(type: QuestionType): string {
     video: t('question_type_video'),
     text: t('question_type_text'),
     select: t('question_type_select'),
+    image: t('question_type_image'),
   };
   return typeNameMap[type] || QUESTION_TYPE_NAMES[type] || 'Неизвестно';
 }

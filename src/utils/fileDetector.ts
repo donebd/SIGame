@@ -9,51 +9,49 @@ import { QuestionType } from '../types/index';
  */
 export function detectQuestionType(files: File[]): QuestionType {
   const fileNames = files.map((f) => f.name.toLowerCase());
-  const hasAudio = files.some((f) => /\.(mp3|wav|ogg|m4a)$/i.test(f.name));
-  const hasVideo = files.some((f) => /\.(mp4|webm|avi|mov)$/i.test(f.name));
-  const hasImages =
-    files.filter((f) => /\.(jpg|jpeg|png|webp)$/i.test(f.name)).length >= 2;
+  
+  // Question-specific media (excluding answer media)
+  const qAudio = files.filter((f) => /\.(mp3|wav|ogg|m4a|flac|aac|wma)$/i.test(f.name) && !f.name.toLowerCase().startsWith('answer'));
+  const qVideo = files.filter((f) => /\.(mp4|webm|avi|mov|mkv|m4v|3gp)$/i.test(f.name) && !f.name.toLowerCase().startsWith('answer'));
+  const qImages = files.filter((f) => /\.(jpg|jpeg|png|webp|jpe|gif|bmp|svg)$/i.test(f.name) && !f.name.toLowerCase().startsWith('answer'));
+
   const hasQuestion = fileNames.includes('question.txt');
-  const hasAnswer = fileNames.includes('answer.txt');
-  const hasSingleImage = files.some((f) => /\.(jpg|jpeg|png|webp)$/i.test(f.name));
 
   // Mashup: audio + 2+ images, no question.txt
-  if (hasAudio && hasImages && !hasQuestion) return 'mashup';
+  if (qAudio.length > 0 && qImages.length >= 2 && !hasQuestion) return 'mashup';
   
-  // Audio: audio + question.txt + answer.txt
-  if (hasAudio && hasQuestion && hasAnswer) return 'audio';
+  // Video: has question video
+  if (qVideo.length > 0) return 'video';
   
-  // Video: video + question.txt + answer.txt
-  if (hasVideo && hasQuestion && hasAnswer) return 'video';
+  // Audio: has question audio
+  if (qAudio.length > 0) return 'audio';
+
+  // Image: has question image
+  if (qImages.length > 0) return 'image';
   
-  // Text: question.txt + answer.txt, no audio/video (images are allowed)
-  if (hasQuestion && hasAnswer && !hasAudio && !hasVideo) return 'text';
-  
-  // Fallback: audio without images
-  if (hasAudio && !hasImages) return 'audio';
-  
-  return 'mashup';
+  // Default to text (which supports text questions and text questions with images)
+  return 'text';
 }
 
 /**
  * Find audio file in files array
  */
 export function findAudioFile(files: File[]): File | undefined {
-  return files.find((f) => /\.(mp3|wav|ogg|m4a)$/i.test(f.name));
+  return files.find((f) => /\.(mp3|wav|ogg|m4a|flac|aac|wma)$/i.test(f.name));
 }
 
 /**
  * Find video file in files array
  */
 export function findVideoFile(files: File[]): File | undefined {
-  return files.find((f) => /\.(mp4|webm|avi|mov)$/i.test(f.name));
+  return files.find((f) => /\.(mp4|webm|avi|mov|mkv|m4v|3gp)$/i.test(f.name));
 }
 
 /**
  * Find image files in files array
  */
 export function findImageFiles(files: File[]): File[] {
-  return files.filter((f) => /\.(jpg|jpeg|png|webp)$/i.test(f.name));
+  return files.filter((f) => /\.(jpg|jpeg|png|webp|jpe|gif|bmp|svg)$/i.test(f.name));
 }
 
 /**

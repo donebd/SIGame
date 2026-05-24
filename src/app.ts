@@ -53,6 +53,9 @@ let audioController: AudioController | null = null;
 let videoController: VideoController | null = null;
 // fileStorage moved to FileService
 
+// Active round data cache for syncing with newly opened/reloaded TV screens
+let currentActiveRoundData: RoundData | null = null;
+
 // Initialize based on screen type
 if (isGameScreen) {
   initTVScreen();
@@ -121,6 +124,9 @@ function initAdminScreen(): void {
   syncService.onMessage((message) => {
     if (message && message.type === 'REQUEST_SYNC') {
       syncService.syncState(stateManager.getState());
+      if (currentActiveRoundData) {
+        syncService.sendRoundData(currentActiveRoundData);
+      }
     }
 
     // Handle remote control actions
@@ -339,6 +345,96 @@ function setupAdminEventListeners(): void {
     }
   });
 
+  // Export Folder (ZIP) button
+  document.getElementById('export-folder-btn')?.addEventListener('click', async () => {
+    const exportStatus = document.getElementById('export-status');
+    const state = stateManager.getState();
+    
+    // Flatten all questions across all rounds
+    const questionsList: Question[] = [];
+    Object.values(state.rounds).forEach(list => questionsList.push(...list));
+    
+    if (questionsList.length === 0) return;
+    
+    try {
+      if (exportStatus) {
+        exportStatus.textContent = t('exporting');
+        exportStatus.style.color = '#03dac6';
+      }
+      
+      const fileStorage = fileService.getFileStorage();
+      const packageName = state.packageName || state.loadedFolder || 'SIGame Package';
+      const zipBlob = await siqService.exportToFolderZip(questionsList, fileStorage, packageName);
+      
+      // Trigger download
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${packageName.replace(/[\\/:*?"<>|]/g, '_')}_folder.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      if (exportStatus) {
+        exportStatus.textContent = t('export_success');
+        exportStatus.style.color = '#03dac6';
+        setTimeout(() => { exportStatus.textContent = ''; }, 3000);
+      }
+    } catch (err) {
+      console.error('Failed to export folder ZIP:', err);
+      if (exportStatus) {
+        exportStatus.textContent = t('error');
+        exportStatus.style.color = 'var(--error)';
+      }
+    }
+  });
+
+  // Export .siq package button
+  document.getElementById('export-siq-btn')?.addEventListener('click', async () => {
+    const exportStatus = document.getElementById('export-status');
+    const state = stateManager.getState();
+    
+    const questionsList: Question[] = [];
+    Object.values(state.rounds).forEach(list => questionsList.push(...list));
+    
+    if (questionsList.length === 0) return;
+    
+    try {
+      if (exportStatus) {
+        exportStatus.textContent = t('exporting');
+        exportStatus.style.color = '#03dac6';
+      }
+      
+      const fileStorage = fileService.getFileStorage();
+      const packageName = state.packageName || state.loadedFolder || 'SIGame Package';
+      const roundTypes = state.roundTypes || {};
+      const siqBlob = await siqService.buildSiq(questionsList, fileStorage, packageName, roundTypes);
+      
+      // Trigger download
+      const url = URL.createObjectURL(siqBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${packageName.replace(/[\\/:*?"<>|]/g, '_')}.siq`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      if (exportStatus) {
+        exportStatus.textContent = t('export_success');
+        exportStatus.style.color = '#03dac6';
+        setTimeout(() => { exportStatus.textContent = ''; }, 3000);
+      }
+    } catch (err) {
+      console.error('Failed to export .siq:', err);
+      if (exportStatus) {
+        exportStatus.textContent = t('error');
+        exportStatus.style.color = 'var(--error)';
+      }
+    }
+  });
+
   // Remote Control
   document.getElementById('remote-control-btn')?.addEventListener('click', async () => {
     const modal = document.getElementById('remote-modal');
@@ -496,6 +592,7 @@ function setupAdminEventListeners(): void {
     stateManager.setMode('GRID');
     stateManager.setCurrentQuestion(null);
     stateManager.setVisibility({ music: false, text: false, question: false, answer: false });
+    currentActiveRoundData = null;
 
     // Update UI
     const gridView = document.getElementById('grid-view');
@@ -945,6 +1042,11 @@ async function handleFolderLoad(event: Event): Promise<void> {
       }
     }
 
+    // Set package name and root folder name in state manager
+    const rootFolderName = files[0]?.webkitRelativePath?.split('/')?.[0] || 'SIGame Package';
+    stateManager.setPackageName(rootFolderName);
+    stateManager.setLoadedFolder(rootFolderName);
+
     // Set rounds (this will update state)
     stateManager.setRounds(rounds, roundNames);
 
@@ -1120,6 +1222,28 @@ function renderAdminUI(): void {
   const state = stateManager.getState();
   const currentRoundQuestions = stateManager.getCurrentRoundQuestions();
 
+  // Update current package name and panel visibility
+  const packageNameEl = document.getElementById('game-package-name');
+  if (packageNameEl) {
+    packageNameEl.textContent = state.packageName || state.loadedFolder || 'SIGame Package';
+  }
+  const gameInfoPanel = document.getElementById('game-info-panel');
+  if (gameInfoPanel) {
+    if (Object.keys(state.rounds).length > 0) {
+      gameInfoPanel.classList.remove('hidden');
+    } else {
+      gameInfoPanel.classList.add('hidden');
+    }
+  }
+  const exportPanel = document.getElementById('export-panel');
+  if (exportPanel) {
+    if (Object.keys(state.rounds).length > 0) {
+      exportPanel.classList.remove('hidden');
+    } else {
+      exportPanel.classList.add('hidden');
+    }
+  }
+
   adminUI.renderPlayers(
     state.players,
     (id: number, name: string) => {
@@ -1239,7 +1363,7 @@ async function selectQuestion(questionId: string): Promise<void> {
 
   // Reset visibility when selecting new question
   // Auto-show question for audio and text types
-  const shouldShowQuestion = question.type === 'audio' || question.type === 'text' || question.type === 'video' || question.type === 'select';
+  const shouldShowQuestion = question.type === 'audio' || question.type === 'text' || question.type === 'video' || question.type === 'select' || question.type === 'image';
   stateManager.setVisibility({
     music: false,
     text: false,
@@ -1441,6 +1565,7 @@ async function selectQuestion(questionId: string): Promise<void> {
     }
   }
 
+  currentActiveRoundData = roundData;
   syncService.sendRoundData(roundData);
   syncService.syncState(stateManager.getState());
   storageService.saveGameState(stateManager.getState());
@@ -1457,7 +1582,7 @@ async function openSpecialQuestion(questionId: string): Promise<void> {
   stateManager.setSpecialMode(null);
 
   // Auto-show question for audio and text types
-  const shouldShowQuestion = question.type === 'audio' || question.type === 'text' || question.type === 'video' || question.type === 'select';
+  const shouldShowQuestion = question.type === 'audio' || question.type === 'text' || question.type === 'video' || question.type === 'select' || question.type === 'image';
   stateManager.setVisibility({
     music: false,
     text: false,

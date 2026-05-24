@@ -2,7 +2,7 @@
  * Core types and interfaces for Music Lotto Game
  */
 
-export type QuestionType = 'mashup' | 'audio' | 'video' | 'text' | 'select';
+export type QuestionType = 'mashup' | 'audio' | 'video' | 'text' | 'select' | 'image';
 export type GameMode = 'GRID' | 'QUESTION' | 'RESULTS';
 export type SpecialType = 'cat' | 'bet' | 'auction' | 'special' | null;
 export type ScreenMode = 'new' | 'popup' | 'same';

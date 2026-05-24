@@ -14,9 +14,8 @@ This document tracks potential directions for the project, from infrastructure i
 
 ## 2. Tooling & Formats
 
-- **SIQ ↔ Folder Converter ("Unpacker")**:
-  - *Problem*: `.siq` is a binary archive — hard to edit media files without special tools.
-  - *Idea*: CLI utility or built-in function: unpack `.siq` → `json + media` folder → user swaps files → repack.
+- **✅ SIQ ↔ Folder Converter ("Unpacker")** — shipped in v2.2.0  
+  CLI utility and built-in Admin UI function: unpack `.siq` → `json + media` folder structure → edit/swap files directly → repack back to a fully compatible `.siq` package losslessly. See [ARCHITECTURE.md](./ARCHITECTURE.md) for details.
 
 - **Visual Theme Editor (Skin Editor)**:
   - *Idea*: UI builder for custom themes (colors, fonts, backgrounds) with CSS/JSON export.

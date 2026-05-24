@@ -388,8 +388,17 @@ export class SiqService {
                         }
                     }
 
+                    if (typeName && typeName.toLowerCase() === 'mashup') {
+                        finalType = 'mashup';
+                    }
+
                     const qId = `${roundName}_${category}_${price}_${Math.random().toString(36).substr(2, 5)}`;
                     const cleanId = qId.replace(/[^a-zA-Z0-9_-]/g, '');
+
+                    const isMashup = finalType === 'mashup';
+                    const musicFile = isMashup ? questionData.images?.[0] : undefined;
+                    const textFile = isMashup ? questionData.images?.[1] : undefined;
+                    const mainAudioFile = isMashup ? questionData.audio : undefined;
 
                     const newQuestion: Question = {
                         id: cleanId,
@@ -398,16 +407,16 @@ export class SiqService {
                         score: price,
                         played: false,
                         type: finalType,
-                        question: questionData.text,
+                        question: isMashup ? undefined : questionData.text,
                         answer: answerText,
                         answerOptions: answerOptions.length > 0 ? answerOptions : undefined,
                         specialType: specialType,
                         specialDescription: specialDesc,
 
                         // Question Media URLs
-                        questionImageUrl: questionData.image ? URL.createObjectURL(questionData.image) : undefined,
-                        questionAudioUrl: questionData.audio ? URL.createObjectURL(questionData.audio) : undefined,
-                        questionVideoUrl: questionData.video ? URL.createObjectURL(questionData.video) : undefined,
+                        questionImageUrl: (!isMashup && questionData.image) ? URL.createObjectURL(questionData.image) : undefined,
+                        questionAudioUrl: (!isMashup && questionData.audio) ? URL.createObjectURL(questionData.audio) : undefined,
+                        questionVideoUrl: (!isMashup && questionData.video) ? URL.createObjectURL(questionData.video) : undefined,
 
                         // Answer Media URLs
                         answerImageUrl: answerData.image ? URL.createObjectURL(answerData.image) : undefined,
@@ -415,28 +424,36 @@ export class SiqService {
                         answerVideoUrl: answerData.video ? URL.createObjectURL(answerData.video) : undefined,
 
                         // Original media (legacy compat)
-                        audioUrl: questionData.audio ? URL.createObjectURL(questionData.audio) : undefined,
+                        audioUrl: isMashup ? (mainAudioFile ? URL.createObjectURL(mainAudioFile) : undefined) : (questionData.audio ? URL.createObjectURL(questionData.audio) : undefined),
                         videoUrl: questionData.video ? URL.createObjectURL(questionData.video) : undefined,
-                        audioFileName: questionData.audio?.name,
-                        videoFileName: questionData.video?.name
+                        audioFileName: isMashup ? mainAudioFile?.name : questionData.audio?.name,
+                        videoFileName: questionData.video?.name,
+
+                        // Mashup specific
+                        previewMusic: musicFile ? URL.createObjectURL(musicFile) : undefined,
+                        previewText: textFile ? URL.createObjectURL(textFile) : undefined
                     };
 
                     // Store files
                     const storageEntry: FileStorage[string] = {};
-                    if (questionData.image) storageEntry.questionImage = questionData.image;
-                    if (questionData.audio) storageEntry.questionAudio = questionData.audio;
-                    if (questionData.video) storageEntry.questionVideo = questionData.video;
+                    if (isMashup) {
+                        if (mainAudioFile) storageEntry.audio = mainAudioFile;
+                        if (musicFile) storageEntry.music = musicFile;
+                        if (textFile) storageEntry.text = textFile;
+                    } else {
+                        if (questionData.image) storageEntry.questionImage = questionData.image;
+                        if (questionData.audio) storageEntry.questionAudio = questionData.audio;
+                        if (questionData.video) storageEntry.questionVideo = questionData.video;
+                        if (questionData.audio) storageEntry.audio = questionData.audio;
+                        if (questionData.video) storageEntry.video = questionData.video;
+                    }
                     if (answerData.image) storageEntry.answerImage = answerData.image;
                     if (answerData.audio) storageEntry.answerAudio = answerData.audio;
                     if (answerData.video) storageEntry.answerVideo = answerData.video;
 
-                    if (questionData.audio) storageEntry.audio = questionData.audio;
-                    if (questionData.video) storageEntry.video = questionData.video;
-
                     if (Object.keys(storageEntry).length > 0) {
                         fileStorage[cleanId] = storageEntry;
                     }
-
 
                     questions.push(newQuestion);
                 }
@@ -509,12 +526,13 @@ export class SiqService {
         type: QuestionType;
         text?: string;
         image?: File;
+        images?: File[];
         audio?: File;
         video?: File;
     }> {
         let type: QuestionType = 'text';
         let textParts: string[] = [];
-        let image: File | undefined;
+        let images: File[] = [];
         let audio: File | undefined;
         let video: File | undefined;
 
@@ -530,7 +548,9 @@ export class SiqService {
                     break;
                 case 'image':
                     if (content) {
-                        image = await extractor(content, 'Images');
+                        const img = await extractor(content, 'Images');
+                        if (img) images.push(img);
+                        if (type === 'text') type = 'image';
                     }
                     break;
                 case 'voice':
@@ -552,9 +572,341 @@ export class SiqService {
         return {
             type,
             text: textParts.join('\n').trim() || undefined,
-            image,
+            image: images[0],
+            images,
             audio,
             video
         };
+    }
+
+    /**
+     * Build .siq file from questions and file storage
+     */
+    async buildSiq(
+        questions: Question[],
+        fileStorage: FileStorage,
+        packageName: string,
+        roundTypes: Record<string, 'regular' | 'final'>
+    ): Promise<Blob> {
+        const zip = new JSZip();
+
+        // Escape XML helper
+        const escapeXml = (unsafe: string): string => {
+            if (!unsafe) return '';
+            return unsafe.replace(/[<>&'"]/g, (c) => {
+                switch (c) {
+                    case '<': return '&lt;';
+                    case '>': return '&gt;';
+                    case '&': return '&amp;';
+                    case '\'': return '&apos;';
+                    case '"': return '&quot;';
+                    default: return c;
+                }
+            });
+        };
+
+        // Group questions by round -> theme
+        const roundsMap = new Map<string, Map<string, Question[]>>();
+        const roundsOrder: string[] = [];
+
+        questions.forEach(q => {
+            if (!roundsMap.has(q.round)) {
+                roundsMap.set(q.round, new Map<string, Question[]>());
+                roundsOrder.push(q.round);
+            }
+            const themeMap = roundsMap.get(q.round)!;
+            if (!themeMap.has(q.category)) {
+                themeMap.set(q.category, []);
+            }
+            themeMap.get(q.category)!.push(q);
+        });
+
+        // 1. Build content.xml
+        let xml = `<?xml version="1.0" encoding="utf-8"?>\n`;
+        const uuid = 'siq-' + Math.random().toString(36).substr(2, 9);
+        const dateStr = new Date().toLocaleDateString('ru-RU');
+        xml += `<package name="${escapeXml(packageName || 'SIGame Package')}" version="4" id="${uuid}" date="${dateStr}" difficulty="5" xmlns="http://vladimirkhil.com/ygpackage3.0.xsd">\n`;
+        xml += `  <rounds>\n`;
+
+        for (const roundName of roundsOrder) {
+            const isFinal = roundTypes[roundName] === 'final';
+            xml += `    <round name="${escapeXml(roundName)}"${isFinal ? ' type="final"' : ''}>\n`;
+            xml += `      <themes>\n`;
+
+            const themeMap = roundsMap.get(roundName)!;
+            for (const [themeName, themeQuestions] of themeMap.entries()) {
+                xml += `        <theme name="${escapeXml(themeName)}">\n`;
+                xml += `          <questions>\n`;
+
+                // Sort by price/score
+                const sortedQ = [...themeQuestions].sort((a, b) => a.score - b.score);
+                for (const q of sortedQ) {
+                    xml += `            <question price="${q.score}">\n`;
+
+                    const files = fileStorage[q.id] || {};
+                    const getExt = (file: File | undefined, defaultExt: string) => {
+                        if (!file) return defaultExt;
+                        return file.name.split('.').pop() || defaultExt;
+                    };
+
+                    const audioName = files.audio ? `${q.id}_audio.${getExt(files.audio, 'mp3')}` : `${q.id}_audio.mp3`;
+                    const videoName = files.video ? `${q.id}_video.${getExt(files.video, 'mp4')}` : `${q.id}_video.mp4`;
+                    const qimageName = files.questionImage ? `${q.id}_qimage.${getExt(files.questionImage, 'jpg')}` : `${q.id}_qimage.jpg`;
+                    const qaudioName = files.questionAudio ? `${q.id}_qaudio.${getExt(files.questionAudio, 'mp3')}` : `${q.id}_qaudio.mp3`;
+                    const qvideoName = files.questionVideo ? `${q.id}_qvideo.${getExt(files.questionVideo, 'mp4')}` : `${q.id}_qvideo.mp4`;
+
+                    const aimageName = files.answerImage ? `${q.id}_aimage.${getExt(files.answerImage, 'jpg')}` : `${q.id}_aimage.jpg`;
+                    const aaudioName = files.answerAudio ? `${q.id}_aaudio.${getExt(files.answerAudio, 'mp3')}` : `${q.id}_aaudio.mp3`;
+                    const avideoName = files.answerVideo ? `${q.id}_avideo.${getExt(files.answerVideo, 'mp4')}` : `${q.id}_avideo.mp4`;
+
+                    const musicName = files.music ? `${q.id}_music.${getExt(files.music, 'png')}` : `${q.id}_music.png`;
+                    const textName = files.text ? `${q.id}_text.${getExt(files.text, 'png')}` : `${q.id}_text.png`;
+
+                    // Special type element
+                    if (q.specialType) {
+                        if (q.specialType === 'cat') {
+                            const themeMatch = q.specialDescription?.match(/Тема:\s*(.*?),/i) || q.specialDescription?.match(/theme:\s*(.*?),/i);
+                            const costMatch = q.specialDescription?.match(/Стоимость:\s*(.*)$/i) || q.specialDescription?.match(/cost:\s*(.*)$/i);
+                            const theme = themeMatch ? themeMatch[1]?.trim() : 'Другая тема';
+                            const cost = costMatch ? costMatch[1]?.trim() : '100';
+                            xml += `              <type name="cat">\n`;
+                            xml += `                <param name="theme">${escapeXml(theme)}</param>\n`;
+                            xml += `                <param name="cost">${escapeXml(cost)}</param>\n`;
+                            xml += `              </type>\n`;
+                        } else if (q.specialType === 'bet') {
+                            xml += `              <type name="sponsored" />\n`;
+                        } else if (q.specialType === 'auction') {
+                            xml += `              <type name="stake" />\n`;
+                        } else if (q.specialType === 'special') {
+                            let mode = 'any';
+                            if (q.specialDescription?.includes('Играть самому')) mode = 'current';
+                            else if (q.specialDescription?.includes('Отдать другому')) mode = 'exceptCurrent';
+                            xml += `              <type name="secret">\n`;
+                            xml += `                <param name="selectionMode">${escapeXml(mode)}</param>\n`;
+                            xml += `              </type>\n`;
+                        }
+                    } else if (q.type === 'mashup') {
+                        xml += `              <type name="mashup" />\n`;
+                    }
+
+                    // Params
+                    xml += `              <params>\n`;
+
+                    // Question param
+                    xml += `                <param name="question" type="content">\n`;
+                    if (q.type === 'mashup') {
+                        xml += `                  <item type="voice">@${escapeXml(audioName)}</item>\n`;
+                        xml += `                  <item type="image">@${escapeXml(musicName)}</item>\n`;
+                        xml += `                  <item type="image">@${escapeXml(textName)}</item>\n`;
+
+                        // Add to zip
+                        if (files.audio) zip.file(`Audio/${audioName}`, files.audio);
+                        if (files.music) zip.file(`Images/${musicName}`, files.music);
+                        if (files.text) zip.file(`Images/${textName}`, files.text);
+                    } else {
+                        if (q.question) {
+                            xml += `                  <item type="text">${escapeXml(q.question)}</item>\n`;
+                        }
+
+                        if (q.type === 'audio' && files.audio) {
+                            xml += `                  <item type="voice">@${escapeXml(audioName)}</item>\n`;
+                            zip.file(`Audio/${audioName}`, files.audio);
+                        } else if (q.type === 'video' && files.video) {
+                            xml += `                  <item type="video">@${escapeXml(videoName)}</item>\n`;
+                            zip.file(`Video/${videoName}`, files.video);
+                        }
+
+                        if (files.questionImage) {
+                            xml += `                  <item type="image">@${escapeXml(qimageName)}</item>\n`;
+                            zip.file(`Images/${qimageName}`, files.questionImage);
+                        }
+                        if (files.questionAudio) {
+                            xml += `                  <item type="voice">@${escapeXml(qaudioName)}</item>\n`;
+                            zip.file(`Audio/${qaudioName}`, files.questionAudio);
+                        }
+                        if (files.questionVideo) {
+                            xml += `                  <item type="video">@${escapeXml(qvideoName)}</item>\n`;
+                            zip.file(`Video/${qvideoName}`, files.questionVideo);
+                        }
+                    }
+                    xml += `                </param>\n`;
+
+                    // Answer param (if present)
+                    const hasAnswerContent = q.answer || files.answerImage || files.answerAudio || files.answerVideo;
+                    if (hasAnswerContent && q.type !== 'mashup') {
+                        xml += `                <param name="answer" type="content">\n`;
+                        if (q.answer) {
+                            xml += `                  <item type="text">${escapeXml(q.answer)}</item>\n`;
+                        }
+                        if (files.answerImage) {
+                            xml += `                  <item type="image">@${escapeXml(aimageName)}</item>\n`;
+                            zip.file(`Images/${aimageName}`, files.answerImage);
+                        }
+                        if (files.answerAudio) {
+                            xml += `                  <item type="voice">@${escapeXml(aaudioName)}</item>\n`;
+                            zip.file(`Audio/${aaudioName}`, files.answerAudio);
+                        }
+                        if (files.answerVideo) {
+                            xml += `                  <item type="video">@${escapeXml(avideoName)}</item>\n`;
+                            zip.file(`Video/${avideoName}`, files.answerVideo);
+                        }
+                        xml += `                </param>\n`;
+                    }
+
+                    // Select options
+                    if (q.type === 'select' && q.answerOptions) {
+                        xml += `                <param name="answerType" type="string">select</param>\n`;
+                        xml += `                <param name="answerOptions" type="group">\n`;
+                        q.answerOptions.forEach((opt, idx) => {
+                            const parts = opt.split(':');
+                            const name = parts[0]?.trim() || String(idx);
+                            const val = parts.slice(1).join(':')?.trim() || opt;
+                            xml += `                  <param name="${escapeXml(name)}" type="string">${escapeXml(val)}</param>\n`;
+                        });
+                        xml += `                </param>\n`;
+                    }
+
+                    xml += `              </params>\n`;
+
+                    // Scenario (for v4 compatibility)
+                    xml += `              <scenario>\n`;
+                    if (q.type === 'mashup') {
+                        xml += `                <atom type="voice">@${escapeXml(audioName)}</atom>\n`;
+                    } else {
+                        if (q.question) {
+                            xml += `                <atom type="text">${escapeXml(q.question)}</atom>\n`;
+                        }
+                        if (q.type === 'audio' && files.audio) {
+                            xml += `                <atom type="voice">@${escapeXml(audioName)}</atom>\n`;
+                        } else if (q.type === 'video' && files.video) {
+                            xml += `                <atom type="video">@${escapeXml(videoName)}</atom>\n`;
+                        }
+                        if (files.questionImage) {
+                            xml += `                <atom type="image">@${escapeXml(qimageName)}</atom>\n`;
+                        }
+                    }
+                    xml += `              </scenario>\n`;
+
+                    // Right
+                    xml += `              <right>\n`;
+                    xml += `                <answer>${escapeXml(q.answer || '')}</answer>\n`;
+                    xml += `              </right>\n`;
+
+                    xml += `            </question>\n`;
+                }
+
+                xml += `          </questions>\n`;
+                xml += `        </theme>\n`;
+            }
+
+            xml += `      </themes>\n`;
+            xml += `    </round>\n`;
+        }
+
+        xml += `  </rounds>\n`;
+        xml += `</package>\n`;
+
+        zip.file('content.xml', xml);
+
+        return await zip.generateAsync({ type: 'blob' });
+    }
+
+    /**
+     * Export loaded game as a human-friendly folder structure ZIP
+     */
+    async exportToFolderZip(
+        questions: Question[],
+        fileStorage: FileStorage,
+        packageName: string
+    ): Promise<Blob> {
+        const zip = new JSZip();
+
+        // Safe folder name helper (remove invalid characters)
+        const safeFolderName = (name: string): string => {
+            return name.replace(/[\\/:*?"<>|]/g, '_').trim();
+        };
+
+        // Extract unique rounds in original order
+        const uniqueRounds: string[] = [];
+        for (const q of questions) {
+            if (!uniqueRounds.includes(q.round)) {
+                uniqueRounds.push(q.round);
+            }
+        }
+
+        for (const q of questions) {
+            const roundIndex = uniqueRounds.indexOf(q.round);
+            const roundDir = `${roundIndex + 1}. ${safeFolderName(q.round)}`;
+            const questionDir = safeFolderName(`${q.category} - ${q.score}`);
+            const basePath = `${roundDir}/${questionDir}`;
+
+            // 1. Text files
+            if (q.question) {
+                zip.file(`${basePath}/question.txt`, q.question);
+            }
+            if (q.answer) {
+                zip.file(`${basePath}/answer.txt`, q.answer);
+            }
+            if (q.specialType && q.specialDescription) {
+                zip.file(`${basePath}/special.txt`, `${q.specialType}\n${q.specialDescription}`);
+            }
+
+            // 2. Media files
+            const files = fileStorage[q.id] || {};
+
+            if (q.type === 'mashup') {
+                if (files.audio) {
+                    const ext = files.audio.name.split('.').pop() || 'mp3';
+                    zip.file(`${basePath}/audio.${ext}`, files.audio);
+                }
+                if (files.music) {
+                    const ext = files.music.name.split('.').pop() || 'jpg';
+                    zip.file(`${basePath}/image1.${ext}`, files.music);
+                }
+                if (files.text) {
+                    const ext = files.text.name.split('.').pop() || 'jpg';
+                    zip.file(`${basePath}/image2.${ext}`, files.text);
+                }
+            } else {
+                if (q.type === 'audio' && files.audio) {
+                    const ext = files.audio.name.split('.').pop() || 'mp3';
+                    zip.file(`${basePath}/audio.${ext}`, files.audio);
+                } else if (q.type === 'video' && files.video) {
+                    const ext = files.video.name.split('.').pop() || 'mp4';
+                    zip.file(`${basePath}/video.${ext}`, files.video);
+                }
+
+                if (files.questionImage) {
+                    const ext = files.questionImage.name.split('.').pop() || 'jpg';
+                    zip.file(`${basePath}/questionImage.${ext}`, files.questionImage);
+                }
+                if (files.questionAudio && files.questionAudio !== files.audio) {
+                    const ext = files.questionAudio.name.split('.').pop() || 'mp3';
+                    zip.file(`${basePath}/questionAudio.${ext}`, files.questionAudio);
+                }
+                if (files.questionVideo && files.questionVideo !== files.video) {
+                    const ext = files.questionVideo.name.split('.').pop() || 'mp4';
+                    zip.file(`${basePath}/questionVideo.${ext}`, files.questionVideo);
+                }
+
+                if (files.answerImage) {
+                    const ext = files.answerImage.name.split('.').pop() || 'jpg';
+                    zip.file(`${basePath}/answerImage.${ext}`, files.answerImage);
+                }
+                if (files.answerAudio) {
+                    const ext = files.answerAudio.name.split('.').pop() || 'mp3';
+                    zip.file(`${basePath}/answerAudio.${ext}`, files.answerAudio);
+                }
+                if (files.answerVideo) {
+                    const ext = files.answerVideo.name.split('.').pop() || 'mp4';
+                    zip.file(`${basePath}/answerVideo.${ext}`, files.answerVideo);
+                }
+            }
+        }
+
+        // Add a simple metadata file
+        zip.file('packageName.txt', packageName || 'SIGame Package');
+
+        return await zip.generateAsync({ type: 'blob' });
     }
 }

@@ -48,10 +48,12 @@ const translations: Translations = {
   question_type_video: { ru: 'Видео', en: 'Video' },
   question_type_text: { ru: 'Текст', en: 'Text' },
   question_type_select: { ru: 'Выбор', en: 'Selection' },
+  question_type_image: { ru: 'Изображение', en: 'Image' },
   question_mashup: { ru: 'Мешап двух песен:', en: 'Mashup of two songs:' },
   question_audio: { ru: 'Аудио вопрос:', en: 'Audio question:' },
   question_video: { ru: 'Видео вопрос:', en: 'Video question:' },
   question_text: { ru: 'Текстовый вопрос:', en: 'Text question:' },
+  question_image: { ru: 'Вопрос с картинкой:', en: 'Image question:' },
   question_select: { ru: 'Выбор варианта:', en: 'Multiple choice:' },
   answer: { ru: 'Ответ:', en: 'Answer:' },
   question_label: { ru: 'Вопрос:', en: 'Question:' },
@@ -126,6 +128,10 @@ const translations: Translations = {
   rounds_count: { ru: 'Раундов', en: 'Rounds' },
   questions_count: { ru: 'Вопросов', en: 'Questions' },
   import_siq: { ru: 'Импорт .siq', en: 'Import .siq' },
+  export_folder: { ru: '📥 Выгрузить папку (ZIP)', en: '📥 Export as folder (ZIP)' },
+  export_siq: { ru: '📦 Экспорт в .siq', en: '📦 Export to .siq' },
+  exporting: { ru: 'Экспорт...', en: 'Exporting...' },
+  export_success: { ru: 'Экспорт завершен!', en: 'Export successful!' },
 
   // Confetti
   trigger_confetti: { ru: '🎉 Запустить конфетти', en: '🎉 Launch Confetti' },

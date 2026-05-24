@@ -20,6 +20,7 @@ export const QUESTION_TYPE_ICONS: Record<string, string> = {
   video: '🎬',
   text: '📝',
   select: '📋',
+  image: '🖼️',
 };
 
 export const QUESTION_TYPE_NAMES: Record<string, string> = {
@@ -28,6 +29,7 @@ export const QUESTION_TYPE_NAMES: Record<string, string> = {
   video: 'Видео',
   text: 'Текст',
   select: 'Выбор',
+  image: 'Изображение',
 };
 
 export const SPECIAL_TYPE_ICONS: Record<string, string> = {

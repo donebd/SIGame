@@ -92,6 +92,15 @@
                 <input type="file" id="siq-input" accept=".siq" style="width:100%; display:none;">
                 <div id="siq-load-status" style="font-size:12px; color:#888; margin-top:5px;"></div>
             </div>
+            <div id="export-panel" class="hidden" style="margin-top: 10px; display: flex; flex-direction: column; gap: 5px;">
+                <button class="btn btn-sec" id="export-folder-btn" style="width: 100%;">
+                    <span data-i18n="export_folder">📥 Выгрузить папку (ZIP)</span>
+                </button>
+                <button class="btn btn-sec" id="export-siq-btn" style="width: 100%;">
+                    <span data-i18n="export_siq">📦 Экспорт в .siq</span>
+                </button>
+                <div id="export-status" style="font-size:12px; color:#888; text-align:center; margin-top:3px;"></div>
+            </div>
             <hr style="width:100%; border:0; border-top:1px solid #444;">
 
             <div id="round-control-panel" class="hidden">

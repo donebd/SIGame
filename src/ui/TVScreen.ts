@@ -677,8 +677,8 @@ export class TVScreen extends BaseUI {
 
     // Hide all content types ONLY if they are not the current one
     ['mashup', 'audio', 'video', 'text'].forEach((t) => {
-      // For 'select' type, we use the 'text' container
-      const containerType = qType === 'select' ? 'text' : qType;
+      // For 'select' and 'image' types, we use the 'text' container
+      const containerType = (qType === 'select' || qType === 'image') ? 'text' : qType;
       if (t !== containerType) {
         const el = document.getElementById(`tv-${t}-content`);
         if (el) el.classList.add('hidden');
@@ -686,7 +686,7 @@ export class TVScreen extends BaseUI {
     });
 
     // Show current type
-    const activeContainerType = qType === 'select' ? 'text' : qType;
+    const activeContainerType = (qType === 'select' || qType === 'image') ? 'text' : qType;
     const currentContent = document.getElementById(`tv-${activeContainerType}-content`);
     if (currentContent) {
       if (currentContent.classList.contains('hidden')) {
@@ -810,6 +810,7 @@ export class TVScreen extends BaseUI {
         });
         break;
 
+      case 'image':
       case 'text':
         const textQuestion = document.getElementById('tv-text-question');
         const textAnswer = document.getElementById('tv-text-answer');

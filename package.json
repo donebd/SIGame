@@ -1,6 +1,6 @@
 {
   "name": "SIGame",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "SIGame Engine - Multi-format Open Source Web Quiz Engine",
   "main": "dist/SIGame.html",
   "scripts": {
@@ -13,7 +13,9 @@
     "type-check": "tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "siq:to-folder": "ts-node scripts/siq-converter.ts --to-folder",
+    "siq:to-siq": "ts-node scripts/siq-converter.ts --to-siq"
   },
   "keywords": [
     "quiz",

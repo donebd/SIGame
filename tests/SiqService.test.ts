@@ -1,4 +1,5 @@
 import { SiqService } from '../src/services/SiqService';
+import { Question } from '../src/types/index';
 import JSZip from 'jszip';
 import fs from 'fs';
 import path from 'path';
@@ -138,7 +139,171 @@ describe('SiqService Translator Tests', () => {
         expect(result.roundTypes['Final Round']).toBe('final');
         expect(result.roundTypes['Round 1']).toBe('regular');
     });
+
+    test('should parse Mashup questions with multi-covers correctly', async () => {
+        const MOCK_MASHUP_XML = `<?xml version="1.0" encoding="utf-8"?>
+        <package name="Mashup Pack" version="4" id="mashup-id" date="27.05.2024" difficulty="5" xmlns="http://vladimirkhil.com/ygpackage3.0.xsd">
+          <rounds>
+            <round name="Round 1">
+              <themes>
+                <theme name="Mashups Theme">
+                  <questions>
+                    <question price="100">
+                      <type name="mashup" />
+                      <params>
+                        <param name="question" type="content">
+                          <item type="voice">audio.mp3</item>
+                          <item type="image">music.png</item>
+                          <item type="image">text.png</item>
+                        </param>
+                      </params>
+                      <right>
+                        <answer>Artist - Title</answer>
+                      </right>
+                    </question>
+                  </questions>
+                </theme>
+              </themes>
+            </round>
+          </rounds>
+        </package>`;
+
+        const zip = new JSZip();
+        zip.file('content.xml', MOCK_MASHUP_XML);
+        zip.folder('Audio')?.file('audio.mp3', new Uint8Array([1, 2]));
+        zip.folder('Images')?.file('music.png', new Uint8Array([3, 4]));
+        zip.folder('Images')?.file('text.png', new Uint8Array([5, 6]));
+
+        const zipBuffer = await zip.generateAsync({ type: 'uint8array' });
+        const mockFile = new File([zipBuffer as any], 'mashup.siq', { type: 'application/x-zip-compressed' });
+
+        const result = await service.parseSiq(mockFile);
+        expect(result.questions).toHaveLength(1);
+
+        const q = result.questions[0];
+        expect(q.type).toBe('mashup');
+        expect(q.answer).toBe('Artist - Title');
+
+        const files = result.fileStorage[q.id];
+        expect(files).toBeDefined();
+        expect(files.audio).toBeDefined();
+        expect(files.music).toBeDefined();
+        expect(files.text).toBeDefined();
+    });
+
+    test('should build and export .siq package correctly (Round-trip)', async () => {
+        // Create an in-memory package state
+        const mockQuestions: Question[] = [
+            {
+                id: 'q1',
+                round: 'Round 1',
+                category: 'History',
+                score: 100,
+                question: 'Who was the first president?',
+                answer: 'George Washington',
+                type: 'text',
+                played: false
+            },
+            {
+                id: 'q2',
+                round: 'Round 1',
+                category: 'Music',
+                score: 200,
+                type: 'audio',
+                question: 'Listen to this',
+                answer: 'Bach',
+                played: false
+            }
+        ];
+
+        const mockFileStorage: any = {
+            q2: {
+                audio: new File([new Uint8Array([1, 2])], 'bach.mp3', { type: 'audio/mpeg' })
+            }
+        };
+
+        const roundTypes: Record<string, 'regular' | 'final'> = {
+            'Round 1': 'regular'
+        };
+
+        // Build SIQ Blob
+        const siqBlob = await service.buildSiq(mockQuestions, mockFileStorage, 'RoundTrip Pack', roundTypes);
+        expect(siqBlob).toBeDefined();
+
+        // Feed back into parser to verify
+        const mockFile = new File([siqBlob], 'roundtrip.siq', { type: 'application/x-zip-compressed' });
+        const parsed = await service.parseSiq(mockFile);
+
+        expect(parsed.questions).toHaveLength(2);
+        expect(parsed.questions[0].category).toBe('History');
+        expect(parsed.questions[0].question).toBe('Who was the first president?');
+        expect(parsed.questions[0].answer).toBe('George Washington (George Washington)');
+        const parsedQ2 = parsed.questions[1];
+        expect(parsedQ2.answer).toBe('Bach (Bach)');
+        expect(parsed.fileStorage[parsedQ2.id]?.audio).toBeDefined();
+    });
+
+    test('should export package to human-friendly folder structure ZIP correctly', async () => {
+        const mockQuestions: Question[] = [
+            {
+                id: 'q1',
+                round: 'Round 1',
+                category: 'Pop',
+                score: 100,
+                question: 'Standard question text',
+                answer: 'Standard answer text',
+                type: 'text',
+                played: false
+            },
+            {
+                id: 'q2',
+                round: 'Round 1',
+                category: 'Movies',
+                score: 200,
+                answer: 'A video answer',
+                type: 'video',
+                played: false
+            }
+        ];
+
+        const videoFile = new File([new Uint8Array([1, 2, 3])], 'source_video.mp4', { type: 'video/mp4' });
+        const mockFileStorage: any = {
+            q2: {
+                video: videoFile,
+                questionVideo: videoFile // identical file reference, should be deduplicated
+            }
+        };
+
+        const folderZipBlob = await service.exportToFolderZip(mockQuestions, mockFileStorage, 'Folder Export Pack');
+        expect(folderZipBlob).toBeDefined();
+
+        // Load zip and check entries
+        const zip = await JSZip.loadAsync(folderZipBlob);
+        expect(zip.file('packageName.txt')).not.toBeNull();
+        expect(zip.file('1. Round 1/Pop - 100/question.txt')).not.toBeNull();
+        expect(zip.file('1. Round 1/Pop - 100/answer.txt')).not.toBeNull();
+
+        // Check deduplication (only video.mp4 should be written, questionVideo.mp4 should be skipped)
+        expect(zip.file('1. Round 1/Movies - 200/video.mp4')).not.toBeNull();
+        expect(zip.file('1. Round 1/Movies - 200/questionVideo.mp4')).toBeNull();
+
+        const nameContent = await zip.file('packageName.txt')?.async('text');
+        expect(nameContent).toBe('Folder Export Pack');
+    });
+
+    test('should detect and handle image question type correctly', async () => {
+        const { detectQuestionType } = require('../src/utils/fileDetector');
+        
+        // Mock folder files with an image file
+        const mockFiles: File[] = [
+            new File([], 'questionImage.jpg', { type: 'image/jpeg' }),
+            new File([], 'answer.txt', { type: 'text/plain' })
+        ];
+
+        const detectedType = detectQuestionType(mockFiles);
+        expect(detectedType).toBe('image');
+    });
 });
 
 // Mock URL.createObjectURL since it's not available in Node environment
-global.URL.createObjectURL = jest.fn((blob: any) => `blob:${blob.size}`);
+global.URL.createObjectURL = jest.fn((blob: any) => `blob:${blob?.size || 0}`);

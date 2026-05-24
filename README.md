@@ -83,6 +83,32 @@ Lets the game host sit with the players at the table and control the game from t
 
 
 
+## 🔄 Bidirectional Package Converter (SIQ ↔ Folder)
+
+Allows you to seamlessly convert between standard binary `.siq` question packs and human-friendly folder structures. This is extremely useful for manually editing, correcting, or building packs using simple folder structures on your PC.
+
+### Method 1: Web Interface (Admin Panel)
+
+Once a package or folder is loaded into the **Admin Panel**, a new glassmorphic **Export Panel** appears in the sidebar:
+* **Export Folder ZIP**: Automatically packages the loaded game into a human-friendly zip archive containing nested directories for each round, theme, and question with all visual and audio media correctly named.
+* **Export .siq Package**: Compiles the current game state and all media assets back into a standard-compliant, binary `.siq` file ready for sharing.
+
+### Method 2: Standalone Command Line CLI
+
+You can perform bidirectional conversions locally on your PC via the command line.
+
+#### Unpack `.siq` to Folder Structure
+```bash
+npm run siq:to-folder -- <input.siq> <output_directory>
+```
+
+#### Pack Folder Structure to `.siq` Package
+```bash
+npm run siq:to-siq -- <input_directory> <output.siq>
+```
+
+---
+
 ## Screenshots
 
 ### Game Grid View

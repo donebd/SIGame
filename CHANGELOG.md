@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.0] - 2026-05-24
+
+### Added
+- **Bidirectional Package Converter (SIQ ↔ Folder)**: Complete integration inside the browser Admin UI and as a filesystem CLI companion.
+  - **Admin Panel UI Integration**: Adds a glassmorphic sidebar panel with on-the-fly zip packaging/export handlers (`#export-folder-btn` and `#export-siq-btn`).
+  - **Bidirectional Support**: Export memory-based parsed game configurations back to standard `.siq` format or to a human-friendly folder layout (`[Round Name]/[Theme Name] - [Price]`).
+  - **Extended Custom Tags**: Full support for custom `<type name="mashup" />` tags inside `.siq` files for voice-clip questions with multiple sequential visual covers.
+  - **Standalone Node CLI Converter (`scripts/siq-converter.ts`)**: Developer console utility for quick filesystem packing/unpacking directly on local PCs. Runs via new npm scripts `npm run siq:to-folder` and `npm run siq:to-siq`.
+  - **Multi-language Localization**: Russian and English localization support for exporting operations.
+  - **Auto-Show Images**: Image-based questions now automatically toggle to show the image by default on GM screen selection, aligning with audio/video/text questions.
+
+### Fixed
+- **Dynamic File Extensions**: Dynamically extracts and preserves original media file extensions (e.g. `.jpe`, `.webp`, `.png`) in the zip archive and XML manifest, avoiding format mismatches.
+
 ## [2.1.0] - 2026-05-08
 
 ### Added

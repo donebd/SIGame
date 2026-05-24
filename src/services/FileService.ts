@@ -81,12 +81,21 @@ export class FileService {
     const rounds: { [roundName: string]: Question[] } = {};
     const fileStorage: FileStorage = {};
 
-    for (const roundName in structure) {
+    const rawRounds = Object.keys(structure);
+    rawRounds.sort((a, b) => {
+      const numA = parseInt(a.match(/^\d+/)?.[0] || '999');
+      const numB = parseInt(b.match(/^\d+/)?.[0] || '999');
+      if (numA !== numB) return numA - numB;
+      return a.localeCompare(b);
+    });
+
+    for (const rawRoundName of rawRounds) {
+      const roundName = rawRoundName.replace(/^\d+\.\s+/, '');
       rounds[roundName] = [];
       let questionId = 1;
 
-      for (const questionFolder in structure[roundName]) {
-        const folderFiles = structure[roundName][questionFolder];
+      for (const questionFolder in structure[rawRoundName]) {
+        const folderFiles = structure[rawRoundName][questionFolder];
         const question = await this.createQuestion(
           roundName,
           questionFolder,
@@ -159,14 +168,14 @@ export class FileService {
     };
 
     // Find question media files (questionImage.*, questionVideo.*, questionAudio.*)
-    const qImage = findMediaFile(files, /^questionImage\.(jpg|jpeg|png|webp)$/i);
-    const qVideo = findMediaFile(files, /^questionVideo\.(mp4|webm|avi|mov)$/i);
-    const qAudio = findMediaFile(files, /^questionAudio\.(mp3|wav|ogg|m4a)$/i);
+    const qImage = findMediaFile(files, /^questionImage\.(jpg|jpeg|png|webp|jpe|gif|bmp|svg)$/i);
+    const qVideo = findMediaFile(files, /^questionVideo\.(mp4|webm|avi|mov|mkv|m4v|3gp)$/i);
+    const qAudio = findMediaFile(files, /^questionAudio\.(mp3|wav|ogg|m4a|flac|aac|wma)$/i);
 
     // Find answer media files (answerImage.*, answerVideo.*, answerAudio.*)
-    const aImage = findMediaFile(files, /^answerImage\.(jpg|jpeg|png|webp)$/i);
-    const aVideo = findMediaFile(files, /^answerVideo\.(mp4|webm|avi|mov)$/i);
-    const aAudio = findMediaFile(files, /^answerAudio\.(mp3|wav|ogg|m4a)$/i);
+    const aImage = findMediaFile(files, /^answerImage\.(jpg|jpeg|png|webp|jpe|gif|bmp|svg)$/i);
+    const aVideo = findMediaFile(files, /^answerVideo\.(mp4|webm|avi|mov|mkv|m4v|3gp)$/i);
+    const aAudio = findMediaFile(files, /^answerAudio\.(mp3|wav|ogg|m4a|flac|aac|wma)$/i);
 
     // Read text files
     let questionText = '';

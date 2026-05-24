@@ -190,6 +190,7 @@ export class AdminUI extends BaseUI {
             audio: t('question_type_audio'),
             video: t('question_type_video'),
             text: t('question_type_text'),
+            image: t('question_type_image'),
         };
 
         typePanel.innerHTML = `
@@ -240,11 +241,13 @@ export class AdminUI extends BaseUI {
         `;
                 break;
 
+            case 'image':
             case 'text':
                 document.getElementById('question-controls')?.classList.remove('hidden');
+                const headerText = question.type === 'image' ? t('question_image') : t('question_text');
                 let textQuestionHTML = `
           <div class="question-content">
-            <h4>${t('question_text')}</h4>
+            <h4>${headerText}</h4>
             <p>${question.question || t('question_not_specified')}</p>`;
 
                 // Show question media if exists
