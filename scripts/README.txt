@@ -5,14 +5,15 @@
 
 CREATING A PACK
 ----------------
-  1. Open SIGame.html and click AI Creator Studio.
-  2. Choose Открыть демопак (demo), Создать вручную (manual) or Открыть .siq.
-  3. Edit a card and click Сохранить to apply your changes.
-  4. Click Скачать .siq to save a copy or Запустить игру to play.
+  1. Open SIGame.html and click AI Creator Studio (use the language toggle
+     in the admin panel or Studio header to switch between EN and RU).
+  2. Choose Open demo pack, Create manually, or Open .siq.
+  3. Edit a card and click Save to apply your changes.
+  4. Click Download .siq to save a copy or Play game to start.
 
   The browser stores one draft. Download a copy before replacing it.
   The demo and manual editor work offline. Linked media may need internet.
-  To generate a pack, click Генератор and select a provider. API integrations
+  To generate a pack, click Generator and select a provider. API integrations
   are experimental and may incur charges. Check sources and attachments
   before sending a request. Verify uncertain answers before playing.
 

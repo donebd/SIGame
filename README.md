@@ -94,7 +94,7 @@ Once a package or folder is loaded into the **Admin Panel**, a new glassmorphic 
 * **Export .siq Package**: Compiles the current game state and all media assets back into a standard-compliant, binary `.siq` file ready for sharing.
 
 <p align="center">
-  <img src="media/converter_adminView.png" width="75%" alt="Admin Panel with AI Creator Studio and SIQ Converter Export Buttons">
+  <img src="media/en/converter_adminView.png" width="75%" alt="Admin Panel with AI Creator Studio and SIQ Converter Export Buttons">
 </p>
 
 ### Method 2: Standalone Command Line CLI
@@ -115,29 +115,29 @@ Keep `.round-type.txt` and `answerOptions.json` when editing converted folders. 
 
 ## 🤖 AI Creator Studio
 
-Open **AI Creator Studio** in the admin panel and choose **Открыть демопак** to try six questions and three final themes offline. The studio controls are in Russian. The pack language selector changes the language of the questions.
+Open **AI Creator Studio** in the admin panel and choose **Open demo pack** to try six questions and three final themes offline. Use the language toggle (**🌐 EN** / **🌐 RU**) in the admin panel or Studio header to switch the interface between English and Russian; the **Pack language** selector sets the language of the generated questions.
 
 <p align="center">
-  <img src="media/creatorStudio_start.png" width="48%" alt="AI Creator Studio Welcome Screen">
-  <img src="media/creatorStudio_editor.png" width="48%" alt="AI Creator Studio Pack Editor">
+  <img src="media/en/creatorStudio_start.png" width="48%" alt="AI Creator Studio Welcome Screen">
+  <img src="media/en/creatorStudio_editor.png" width="48%" alt="AI Creator Studio Pack Editor">
 </p>
 
-1. Open a card, edit the text or attach a file. Choose **Сохранить** to apply changes or **Отмена** to discard them.
-2. Check the answers, then choose **Скачать .siq** to save a copy or **Запустить игру** to play.
-3. Choose **Новый** to start a new pack or **Открыть .siq** to edit an existing one. The browser keeps one draft with attachments in IndexedDB. Moving the HTML file, changing browsers or clearing site data can make the draft unavailable. Reattach missing files from older drafts.
+1. Open a card, edit the text or attach a file. Choose **Save** to apply changes or **Cancel** to discard them.
+2. Check the answers, then choose **Download .siq** to save a copy or **Play game** to play.
+3. Choose **New** to start a new pack or **Open .siq** to edit an existing one. The browser keeps one draft with attachments in IndexedDB. Moving the HTML file, changing browsers or clearing site data can make the draft unavailable. Reattach missing files from older drafts.
 
 <p align="center">
-  <img src="media/creatorStudio_generator.png" width="48%" alt="AI Creator Studio Custom API and Local LLM Generator">
-  <img src="media/creatorStudio_cardEditor.png" width="48%" alt="AI Creator Studio Question Card Editor">
+  <img src="media/en/creatorStudio_generator.png" width="48%" alt="AI Creator Studio Custom API and Local LLM Generator">
+  <img src="media/en/creatorStudio_cardEditor.png" width="48%" alt="AI Creator Studio Question Card Editor">
 </p>
 
 ### Generating a pack
 
-Click **Генератор** in the editor. Choose a provider, model, topic and pack size. The final round option adds one round with a single question per theme. For a local model, choose **Custom API**, enter an OpenAI-compatible base URL such as `http://localhost:11434/v1` and supply the installed model name. The server must accept browser requests.
+Click **Generator** in the editor. Choose a provider, model, topic and pack size. The final round option adds one round with a single question per theme. For a local model, choose **Custom API**, enter an OpenAI-compatible base URL such as `http://localhost:11434/v1` and supply the installed model name. The server must accept browser requests.
 
-Open **Расширенные настройки** to select a mode. **Plan and execute** generates each theme separately. With research enabled, you can review the collected material and edit the plan first. **One shot** requests a complete draft in one call. Research, review and media may require additional calls in either mode.
+Open **Advanced settings** to select a mode. **Plan and execute** generates each theme separately. With research enabled, you can review the collected material and edit the plan first. **One shot** requests a complete draft in one call. Research, review and media may require additional calls in either mode.
 
-API integrations are experimental and providers may charge for requests. Research and review start enabled. Check the selected sources before generating a pack. One shot can send file names, sizes, types and up to ten images from the selected folder to the provider. Keys stay in the tab session. Use **Очистить все ключи** to clear them.
+API integrations are experimental and providers may charge for requests. Research and review start enabled. Check the selected sources before generating a pack. One shot can send file names, sizes, types and up to ten images from the selected folder to the provider. Keys stay in the tab session. Use **Clear all keys** to clear them.
 
 An unverified answer needs a manual check. External media links may require internet access during play.
 

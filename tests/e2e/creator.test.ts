@@ -138,3 +138,22 @@ test('the offline TV screen starts from the same file', async ({ page }) => {
   await page.goto(page.url() + '?screen=game');
   await expect(page.locator('#game-screen')).toBeVisible();
 });
+
+test('switching UI language translates Creator Studio and opens an English demo pack', async ({ page }) => {
+  await page.click('#studio-ui-lang-btn');
+  await expect(page.locator('#welcome-prompt-btn')).toHaveText('Open demo pack');
+  await expect(page.locator('#studio-welcome h2')).toHaveText('Create your first pack');
+  await expect(page.locator('#creator-generate-btn')).toHaveText('Build demo pack');
+  await expect(page.locator('#creator-close-btn')).toContainText('Close');
+  await expect(page.locator('#studio-ui-lang-btn')).toHaveText('🌐 RU');
+  await page.click('#welcome-prompt-btn');
+  await expect(page.locator('#studio-pack-title')).toHaveValue('Warm-up');
+  await expect(page.locator('#studio-pack-status')).toHaveText('Draft saved');
+  await expect(page.locator('#studio-round-tab-0')).toHaveText('Round one');
+  await expect(page.locator('#studio-round-tab-1')).toContainText('Final');
+  await page.locator('.studio-question-card').nth(1).click();
+  await expect(page.locator('#modal-card-title')).toContainText('Edit question');
+  await expect(page.locator('#modal-card-save')).toHaveText('Save');
+  await expect(page.locator('#modal-card-cancel')).toHaveText('Cancel');
+  await page.click('#modal-card-cancel');
+});

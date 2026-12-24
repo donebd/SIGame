@@ -1,8 +1,8 @@
 import type { GeneratedPack, GeneratorConfig, ReviewIssue, ReviewReport } from './types';
 
-export function validatePack(pack: GeneratedPack, config?: GeneratorConfig): ReviewIssue[] {
+export function validatePack(pack: GeneratedPack, config?: GeneratorConfig, uiLanguage?: 'ru' | 'en'): ReviewIssue[] {
   const issues: ReviewIssue[] = [];
-  const ru = config?.language !== 'en';
+  const ru = (uiLanguage ?? config?.language) !== 'en';
   function issue(description: string, roundIndex?: number, themeIndex?: number, questionIndex?: number) {
     issues.push({ layer: 0, severity: 'high', autoFixed: false, description, roundIndex, themeIndex, questionIndex });
   }

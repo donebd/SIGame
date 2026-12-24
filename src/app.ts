@@ -523,18 +523,22 @@ function setupAdminEventListeners(): void {
 
   // Language toggle
   const updateLangButton = () => {
+    const currentLang = getLanguage();
     const langToggle = document.getElementById('lang-toggle');
     if (langToggle) {
-      const currentLang = getLanguage();
       const span = langToggle.querySelector('span');
       if (span) {
         // Show the language we can switch TO, not the current one
         span.textContent = currentLang === 'ru' ? t('lang_switch_to_en') : t('lang_switch_to_ru');
       }
     }
+    const studioLangBtn = document.getElementById('studio-ui-lang-btn');
+    if (studioLangBtn) {
+      studioLangBtn.textContent = currentLang === 'ru' ? t('studio_lang_btn_to_en') : t('studio_lang_btn_to_ru');
+    }
   };
 
-  document.getElementById('lang-toggle')?.addEventListener('click', () => {
+  const toggleAppLanguage = () => {
     const newLang = getLanguage() === 'ru' ? 'en' : 'ru';
     setLanguage(newLang);
     updateAllTranslations();
@@ -553,7 +557,11 @@ function setupAdminEventListeners(): void {
     }
 
     renderAdminUI();
-  });
+    refreshStudioTranslations();
+  };
+
+  document.getElementById('lang-toggle')?.addEventListener('click', toggleAppLanguage);
+  document.getElementById('studio-ui-lang-btn')?.addEventListener('click', toggleAppLanguage);
 
   // Initialize lang button text after DOM is ready
   setTimeout(() => {
@@ -2365,14 +2373,92 @@ function setStudioBusy(busy: boolean): void {
   document.getElementById('studio-generator')!.inert = busy;
 }
 
+let lastStudioDraftState: 'idle' | 'saving' | 'saved' | 'error' = 'idle';
+
+function updateStudioDraftStatus(): void {
+  const status = document.getElementById('studio-pack-status');
+  if (!status) return;
+  if (lastStudioDraftState === 'saving') status.textContent = t('studio_saving');
+  else if (lastStudioDraftState === 'saved') status.textContent = t('studio_draft_saved');
+  else if (lastStudioDraftState === 'error') status.textContent = t('studio_draft_save_failed');
+  else status.textContent = '';
+}
+
+function updateProviderKeyHelp(): void {
+  const provider = (document.getElementById('provider-text') as HTMLSelectElement)?.value || 'mock';
+  const helpLink = document.getElementById('provider-key-help-link') as HTMLAnchorElement | null;
+  const keyHint = document.getElementById('provider-key-hint');
+  if (!helpLink || !keyHint) return;
+  if (provider === 'openrouter') {
+    helpLink.href = 'https://openrouter.ai/keys';
+    helpLink.textContent = t('studio_get_key_openrouter');
+    helpLink.style.display = 'inline';
+    keyHint.textContent = t('studio_key_hint_openrouter');
+  } else if (provider === 'gemini') {
+    helpLink.href = 'https://aistudio.google.com/app/apikey';
+    helpLink.textContent = t('studio_get_key_gemini');
+    helpLink.style.display = 'inline';
+    keyHint.textContent = t('studio_key_hint_gemini');
+  } else if (provider === 'openai') {
+    helpLink.href = 'https://platform.openai.com/api-keys';
+    helpLink.textContent = t('studio_get_key_openai');
+    helpLink.style.display = 'inline';
+    keyHint.textContent = t('studio_key_hint_openai');
+  } else if (provider === 'anthropic') {
+    helpLink.href = 'https://console.anthropic.com/settings/keys';
+    helpLink.textContent = t('studio_get_key_anthropic');
+    helpLink.style.display = 'inline';
+    keyHint.textContent = t('studio_key_hint_anthropic');
+  } else {
+    helpLink.style.display = 'none';
+    keyHint.textContent = t('studio_key_hint_custom');
+  }
+}
+
+function updateImageProviderKeyLabel(): void {
+  const val = (document.getElementById('provider-images') as HTMLSelectElement)?.value || 'none';
+  const keyLabel = document.getElementById('image-api-key-label');
+  if (!keyLabel) return;
+  if (val === 'unsplash') keyLabel.textContent = t('studio_img_key_unsplash');
+  else if (val !== 'none') keyLabel.textContent = t('studio_img_key_separate');
+}
+
+function refreshStudioTranslations(): void {
+  const modal = document.getElementById('creator-studio-modal');
+  if (!modal) return;
+  if (!creatorPack) {
+    const packLangSelect = document.getElementById('creator-lang-select') as HTMLSelectElement | null;
+    if (packLangSelect) packLangSelect.value = getLanguage();
+  }
+  updateProviderKeyHelp();
+  updateImageProviderKeyLabel();
+  if (document.getElementById('studio-generator')) updatePipelineUiState();
+  updateStudioDraftStatus();
+  const filesStatus = document.getElementById('creator-files-status');
+  if (filesStatus) {
+    filesStatus.textContent = creatorFiles.length > 0
+      ? `${t('studio_files_loaded_prefix')} ${creatorFiles.length}`
+      : t('studio_files_none');
+  }
+  const editorVisible = !document.getElementById('studio-editor')?.classList.contains('hidden');
+  if (creatorPack && editorVisible) renderStudioEditor();
+  const reportVisible = !document.getElementById('studio-review-report')?.classList.contains('hidden');
+  if (lastReviewReport && reportVisible) showReviewReport(lastReviewReport);
+  if (_pendingDraftPlan && !document.getElementById('studio-research-review')?.classList.contains('hidden')) {
+    renderInteractivePlanCheckpoint(_pendingDraftPlan, getLanguage() === 'ru');
+  }
+}
+
 function saveStudioDraft(): void {
   if (!creatorPack) return;
-  const status = document.getElementById('studio-pack-status')!;
-  status.textContent = 'Сохранение…';
+  lastStudioDraftState = 'saving';
+  updateStudioDraftStatus();
   saveDraft(creatorPack).then(() => {
-    status.textContent = 'Черновик сохранён';
+    lastStudioDraftState = 'saved';
+    updateStudioDraftStatus();
   }).catch(() => {
-    status.textContent = 'Не удалось сохранить. Скачайте .siq';
+    lastStudioDraftState = 'error';
+    updateStudioDraftStatus();
   });
 }
 
@@ -2385,7 +2471,7 @@ function resetStudioReport(): void {
 }
 
 function canReplaceDraft(): boolean {
-  return !creatorPack || confirm('Заменить текущий черновик? Чтобы оставить копию, сначала скачайте .siq.');
+  return !creatorPack || confirm(t('studio_replace_draft_confirm'));
 }
 
 async function openCreatorStudio(): Promise<void> {
@@ -2400,11 +2486,21 @@ async function openCreatorStudio(): Promise<void> {
     try {
       creatorPack = await loadDraft() ?? null;
     } catch {
-      alert('Не удалось восстановить черновик. Скачивайте копии пака в формате .siq.');
+      alert(t('studio_restore_draft_error'));
     } finally {
       loadingDraft = false;
     }
   }
+  if (!creatorPack) {
+    const packLangSelect = document.getElementById('creator-lang-select') as HTMLSelectElement | null;
+    if (packLangSelect) packLangSelect.value = getLanguage();
+  }
+  updateAllTranslations();
+  const studioLangBtn = document.getElementById('studio-ui-lang-btn');
+  if (studioLangBtn) {
+    studioLangBtn.textContent = getLanguage() === 'ru' ? t('studio_lang_btn_to_en') : t('studio_lang_btn_to_ru');
+  }
+  refreshStudioTranslations();
   modal.classList.remove('hidden');
 
   if ((document.getElementById('creator-generate-btn') as HTMLButtonElement).disabled) return;
@@ -2432,14 +2528,14 @@ function importExistingSiq(file: File): void {
   const loaderStatus = document.getElementById('studio-loader-status');
   if (loader) loader.classList.remove('hidden');
   if (loaderStatus) {
-    loaderStatus.textContent = 'Импортируем существующий .siq пакет...';
+    loaderStatus.textContent = t('studio_importing_siq');
   }
 
   // Hide welcome panel initially
   document.getElementById('studio-welcome')?.classList.add('hidden');
 
   siqService.parseSiq(file).then(({ questions, fileStorage, roundTypes }) => {
-    if (!questions.length) throw new Error('В паке нет вопросов.');
+    if (!questions.length) throw new Error(t('studio_empty_pack_error'));
     const roundsMap = new Map<string, Map<string, DraftQuestion[]>>();
     const roundsOrder: string[] = [];
 
@@ -2501,7 +2597,7 @@ function importExistingSiq(file: File): void {
 
   }).catch(err => {
     console.error(err);
-    alert('Не удалось импортировать пакет: ' + err.message);
+    alert(t('studio_import_error') + err.message);
     if (creatorPack) { renderStudioEditor(); return; }
     document.getElementById('studio-welcome')?.classList.remove('hidden');
     document.getElementById('studio-editor')?.classList.add('hidden');
@@ -2574,11 +2670,11 @@ function setupStudioEventListeners(): void {
     resetStudioReport();
     activeRoundIndex = 0;
     creatorPack = {
-      packageName: 'Новый пак вопросов',
+      packageName: t('studio_new_pack_name'),
       rounds: [{
-        roundName: 'Раунд 1',
+        roundName: `${t('studio_round_prefix')} 1`,
         themes: [{
-          themeName: 'Тема 1',
+          themeName: `${t('studio_theme_prefix')} 1`,
           questions: [{ id: 'q-1', score: 100, type: 'text', question: '', answer: '' }]
         }]
       }]
@@ -2594,6 +2690,14 @@ function setupStudioEventListeners(): void {
     renderStudioEditor();
   });
 
+  document.querySelectorAll<HTMLElement>('.template-chip[data-prompt-key]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const key = chip.getAttribute('data-prompt-key');
+      const promptInput = document.getElementById('creator-prompt-input') as HTMLTextAreaElement | null;
+      if (key && promptInput) promptInput.value = t(key);
+    });
+  });
+
   // Local Folder meme uploader inside Sidebar
   const creatorFolderInput = document.getElementById('creator-folder-input') as HTMLInputElement;
   const creatorFolderLabel = document.querySelector('label[for="creator-folder-input"]');
@@ -2605,7 +2709,7 @@ function setupStudioEventListeners(): void {
         creatorFiles = Array.from(files);
         const status = document.getElementById('creator-files-status');
         if (status) {
-          status.textContent = `Загружено файлов: ${creatorFiles.length}`;
+          status.textContent = `${t('studio_files_loaded_prefix')} ${creatorFiles.length}`;
           status.style.color = '#00ffd5';
         }
       }
@@ -2645,34 +2749,7 @@ function setupStudioEventListeners(): void {
       else if (provider === 'custom') modelInput.value = 'local-model';
     }
 
-    const helpLink = document.getElementById('provider-key-help-link') as HTMLAnchorElement | null;
-    const keyHint = document.getElementById('provider-key-hint');
-    if (helpLink && keyHint) {
-      if (provider === 'openrouter') {
-        helpLink.href = 'https://openrouter.ai/keys';
-        helpLink.textContent = 'Получить ключ OpenRouter ↗';
-        helpLink.style.display = 'inline';
-        keyHint.textContent = 'Единый ключ ко всем моделям (Gemini, Claude, GPT) через OpenRouter.';
-      } else if (provider === 'gemini') {
-        helpLink.href = 'https://aistudio.google.com/app/apikey';
-        helpLink.textContent = 'Бесплатный ключ Google AI Studio ↗';
-        helpLink.style.display = 'inline';
-        keyHint.textContent = 'Официальный ключ Google Gemini API (есть бесплатный тариф в AI Studio).';
-      } else if (provider === 'openai') {
-        helpLink.href = 'https://platform.openai.com/api-keys';
-        helpLink.textContent = 'Получить ключ OpenAI ↗';
-        helpLink.style.display = 'inline';
-        keyHint.textContent = 'Официальный ключ платформы OpenAI (требуется пополненный баланс).';
-      } else if (provider === 'anthropic') {
-        helpLink.href = 'https://console.anthropic.com/settings/keys';
-        helpLink.textContent = 'Получить ключ Anthropic ↗';
-        helpLink.style.display = 'inline';
-        keyHint.textContent = 'Ключ из консоли разработчика Anthropic Claude.';
-      } else {
-        helpLink.style.display = 'none';
-        keyHint.textContent = 'Для локальных моделей (Ollama / LM Studio) ключ обычно не обязателен.';
-      }
-    }
+    updateProviderKeyHelp();
 
     saveCreatorConfigs();
     updatePipelineUiState();
@@ -2687,7 +2764,6 @@ function setupStudioEventListeners(): void {
     const openrouterModelWrapper = document.getElementById('openrouter-image-model-wrapper');
     const useMainKeyRow = document.getElementById('use-main-key-row');
     const customKeyContainer = document.getElementById('image-api-key-container');
-    const keyLabel = document.getElementById('image-api-key-label');
     const useMainKeyCheckbox = document.getElementById('use-main-key-for-images') as HTMLInputElement;
 
     if (val === 'none') {
@@ -2698,16 +2774,15 @@ function setupStudioEventListeners(): void {
       if (openrouterModelWrapper) openrouterModelWrapper.style.display = 'none';
       if (useMainKeyRow) useMainKeyRow.style.display = 'none';
       if (customKeyContainer) customKeyContainer.style.display = 'block';
-      if (keyLabel) keyLabel.textContent = 'Unsplash Access Key (необязательно — без него работают Wiki/Wikimedia/DDG):';
     } else {
       if (imgKeyWrapper) imgKeyWrapper.style.display = 'block';
       if (useMainKeyRow) useMainKeyRow.style.display = 'flex';
       if (customKeyContainer) customKeyContainer.style.display = useMainKeyCheckbox?.checked ? 'none' : 'block';
-      if (keyLabel) keyLabel.textContent = 'Отдельный API-ключ для генерации картинок:';
       if (openrouterModelWrapper) {
         openrouterModelWrapper.style.display = val === 'openrouter-images' ? 'block' : 'none';
       }
     }
+    updateImageProviderKeyLabel();
     saveCreatorConfigs();
     updatePipelineUiState();
   });
@@ -2862,7 +2937,7 @@ function updatePipelineUiState(): void {
   const canUsePplxAuto = providerText === 'openrouter' || mainApiKey.startsWith('sk-or-');
   if (pplxBadge) {
     if (!usePerplexity) {
-      pplxBadge.textContent = 'Откл.';
+      pplxBadge.textContent = t('studio_badge_off');
       pplxBadge.style.color = '#777';
       pplxBadge.style.background = 'rgba(255,255,255,0.06)';
     } else if (pplxKey) {
@@ -2874,7 +2949,7 @@ function updatePipelineUiState(): void {
       pplxBadge.style.color = '#4ade80';
       pplxBadge.style.background = 'rgba(74,222,128,0.14)';
     } else {
-      pplxBadge.textContent = 'Нужен OR/Ключ';
+      pplxBadge.textContent = t('studio_badge_need_key');
       pplxBadge.style.color = '#999';
       pplxBadge.style.background = 'rgba(255,255,255,0.06)';
     }
@@ -2884,7 +2959,7 @@ function updatePipelineUiState(): void {
   const webBadge = document.getElementById('web-search-engine-badge');
   if (webBadge) {
     if (!useSearch) {
-      webBadge.textContent = 'Откл.';
+      webBadge.textContent = t('studio_badge_off');
       webBadge.style.color = '#777';
       webBadge.style.background = 'rgba(255,255,255,0.06)';
     } else if (braveKey) {
@@ -2902,7 +2977,7 @@ function updatePipelineUiState(): void {
   const readerBadge = document.getElementById('url-reader-engine-badge');
   if (readerBadge) {
     if (!useUrlReader) {
-      readerBadge.textContent = 'Откл.';
+      readerBadge.textContent = t('studio_badge_off');
       readerBadge.style.color = '#777';
       readerBadge.style.background = 'rgba(255,255,255,0.06)';
     } else if (jinaKey) {
@@ -2910,7 +2985,7 @@ function updatePipelineUiState(): void {
       readerBadge.style.color = '#a06fff';
       readerBadge.style.background = 'rgba(160,111,255,0.18)';
     } else {
-      readerBadge.textContent = 'Парсер';
+      readerBadge.textContent = t('studio_badge_parser');
       readerBadge.style.color = '#cbb3ff';
       readerBadge.style.background = 'rgba(160,111,255,0.12)';
     }
@@ -2952,16 +3027,16 @@ function updatePipelineUiState(): void {
   document.getElementById('model-name')?.parentElement?.classList.toggle('hidden', demo);
   document.getElementById('studio-advanced')?.classList.toggle('hidden', demo);
   const generate = document.getElementById('creator-generate-btn');
-  if (generate) generate.textContent = demo ? 'Собрать демопак' : 'Сгенерировать пак';
+  if (generate) generate.textContent = demo ? t('studio_generate_demo') : t('studio_generate_pack');
   const cardCheck = document.getElementById('modal-card-factcheck') as HTMLButtonElement;
   cardCheck.disabled = demo;
-  cardCheck.title = demo ? 'Для проверки выберите модель' : '';
+  cardCheck.title = demo ? t('studio_card_factcheck_disabled_title') : '';
 
   // 7. Update active pipeline summary bar
   const summaryEl = document.getElementById('pipeline-active-summary');
   if (summaryEl) {
     if (demo) {
-      summaryEl.textContent = 'Демо использует готовые вопросы. Темы могут повторяться. Для авторского пака выберите модель выше.';
+      summaryEl.textContent = t('studio_demo_summary');
       return;
     }
     const stages: string[] = [];
@@ -2971,23 +3046,23 @@ function updatePipelineUiState(): void {
       if (usePerplexity && (pplxKey || canUsePplxAuto)) tools.push('Perplexity');
       if (useSearch) tools.push(braveKey ? 'Brave' : 'DDG');
       if (useUrlReader) tools.push('URL');
-      stages.push(`🔍 Ресерч (${tools.length > 0 ? tools.join('+') : 'только LLM'})`);
+      stages.push(`${t('studio_pipeline_research')} (${tools.length > 0 ? tools.join('+') : t('studio_pipeline_research_llm_only')})`);
     } else {
-      stages.push(`⏭️ Без ресерча`);
+      stages.push(t('studio_pipeline_no_research'));
     }
 
     if (genMode === 'plan-and-execute') {
-      stages.push(useResearch && useThemeTools && (useWiki || useSearch || usePerplexity) ? `🎯 По темам (+поиск/медиа)` : `🎯 По темам`);
+      stages.push(useResearch && useThemeTools && (useWiki || useSearch || usePerplexity) ? t('studio_pipeline_themes_tools') : t('studio_pipeline_themes'));
     } else {
-      stages.push('⚡ Черновик за один запрос');
+      stages.push(t('studio_pipeline_oneshot'));
     }
 
     const mediaParts: string[] = [];
-    if (imgProvider !== 'none') mediaParts.push('Картинки');
-    if (enableAudio) mediaParts.push('Аудио');
-    if (enableVideo) mediaParts.push('Видео');
+    if (imgProvider !== 'none') mediaParts.push(t('studio_pipeline_images'));
+    if (enableAudio) mediaParts.push(t('studio_pipeline_audio'));
+    if (enableVideo) mediaParts.push(t('studio_pipeline_video'));
     if (useReviewer) {
-      stages.push(useFactCheck && useResearch && (useWiki || useSearch || usePerplexity) ? 'Ревью и фактчек' : 'Ревью');
+      stages.push(useFactCheck && useResearch && (useWiki || useSearch || usePerplexity) ? t('studio_pipeline_review_facts') : t('studio_pipeline_review'));
     }
     if (mediaParts.length > 0) stages.push(mediaParts.join('/'));
 
@@ -3337,17 +3412,18 @@ async function triggerPackGeneration(): Promise<void> {
   const prompt = (document.getElementById('creator-prompt-input') as HTMLTextAreaElement)?.value.trim();
   const config = getCurrentGenerationConfig();
   
+  const uiRu = getLanguage() === 'ru';
   if (config.providerText === 'custom' && !config.customEndpoint) {
-    alert('Укажите Base URL локального сервера.');
+    alert(uiRu ? 'Укажите Base URL локального сервера.' : 'Enter the local server Base URL.');
     return;
   }
   if (!['mock', 'custom'].includes(config.providerText) && !config.apiKey) {
-    alert(config.language === 'ru' ? 'Пожалуйста, введите API Ключ!' : 'Please enter your API Key!');
+    alert(uiRu ? 'Пожалуйста, введите API Ключ!' : 'Please enter your API Key!');
     return;
   }
 
   if (!prompt && config.providerText !== 'mock') {
-    alert(config.language === 'ru' ? 'Введите промпт или тему!' : 'Please enter a prompt or topic!');
+    alert(uiRu ? 'Введите промпт или тему!' : 'Please enter a prompt or topic!');
     return;
   }
 
@@ -3356,20 +3432,26 @@ async function triggerPackGeneration(): Promise<void> {
   if (!canReplaceDraft()) return;
   if (config.providerText !== 'mock') {
     if (['openai-dalle', 'gemini-imagen', 'openrouter-images'].includes(config.providerImages) && !config.imageApiKey) {
-      alert('В расширенных настройках укажите ключ для генерации изображений или отключите её.');
+      alert(uiRu
+        ? 'В расширенных настройках укажите ключ для генерации изображений или отключите её.'
+        : 'Enter an image generation API key in Advanced settings or disable image generation.');
       return;
     }
     if (config.providerText !== 'openrouter' && (config.providerAudio === 'openrouter-audio' || config.providerVideo === 'openrouter-video')) {
-      alert('Для генерации звука и видео через OpenRouter выберите OpenRouter как провайдера или включите поиск медиа.');
+      alert(uiRu
+        ? 'Для генерации звука и видео через OpenRouter выберите OpenRouter как провайдера или включите поиск медиа.'
+        : 'Select OpenRouter as the main provider for OpenRouter audio/video generation, or switch to media search.');
       return;
     }
     if (creatorFiles.length && config.generationMode === 'one-shot') {
       const images = creatorFiles.filter(file => file.type.startsWith('image/')).slice(0, 10);
-      const note = `Провайдер ${config.providerText} может получить имена, размеры и типы файлов (${creatorFiles.length}), а также изображения (${images.length}).`;
-      if (!confirm([note, ...images.map(file => file.name), 'Продолжить?'].join('\n'))) return;
+      const note = uiRu
+        ? `Провайдер ${config.providerText} может получить имена, размеры и типы файлов (${creatorFiles.length}), а также изображения (${images.length}).`
+        : `Provider ${config.providerText} may receive file names, sizes, and types (${creatorFiles.length}), plus up to ${images.length} images.`;
+      if (!confirm([note, ...images.map(file => file.name), uiRu ? 'Продолжить?' : 'Continue?'].join('\n'))) return;
     }
   }
-  const finalConfig = { ...config, prompt: prompt || 'Демо' };
+  const finalConfig = { ...config, prompt: prompt || (uiRu ? 'Демо' : 'Demo') };
   document.getElementById('studio-editor')?.classList.add('hidden');
   document.getElementById('studio-review-report')?.classList.add('hidden');
   document.getElementById('studio-welcome')?.classList.add('hidden');
@@ -3391,11 +3473,11 @@ async function triggerPackGeneration(): Promise<void> {
   const welcome = document.getElementById('studio-welcome');
   if (loader) loader.classList.remove('hidden');
   if (welcome) welcome.classList.add('hidden');
-  if (logPanel) logPanel.innerHTML = '<div style="color:#555;font-style:italic;" data-placeholder>// Инициализация исследования темы...</div>';
+  if (logPanel) logPanel.innerHTML = `<div style="color:#555;font-style:italic;" data-placeholder>${uiRu ? '// Инициализация исследования темы...' : '// Initializing topic research...'}</div>`;
 
   const status = document.getElementById('studio-loader-status');
   if (status) {
-    status.textContent = config.language === 'ru' ? '🔍 Исследование темы...' : '🔍 Researching topic...';
+    status.textContent = uiRu ? '🔍 Исследование темы...' : '🔍 Researching topic...';
   }
 
   try {
@@ -3405,7 +3487,7 @@ async function triggerPackGeneration(): Promise<void> {
     );
 
     if (!researchFacts || !researchFacts.trim()) {
-      appendGenerationLog('⚠️', config.language === 'ru' ? 'Факты не найдены, перехожу к генерации...' : 'No facts found, proceeding to generation...');
+      appendGenerationLog('⚠️', uiRu ? 'Факты не найдены, перехожу к генерации...' : 'No facts found, proceeding to generation...');
       // Skip review panel since facts are empty
       await generatePackWithFacts('', finalConfig);
     } else {
@@ -3414,8 +3496,8 @@ async function triggerPackGeneration(): Promise<void> {
   } catch (err: any) {
     setStudioBusy(false);
     console.error('Error in research phase:', err);
-    appendGenerationLog('❌', err.message || 'Ошибка сбора фактов');
-    appendGenerationLog('💡', config.language === 'ru'
+    appendGenerationLog('❌', err.message || (uiRu ? 'Ошибка сбора фактов' : 'Research failed'));
+    appendGenerationLog('💡', uiRu
       ? 'Исследование остановлено: подтверждённых источников нет. Проверьте VPN/поиск или отключите Research Agent.'
       : 'Research stopped: no verified sources were available. Check network/search access or disable Research Agent.');
     if (loader) loader.classList.add('hidden');
@@ -3430,12 +3512,12 @@ async function triggerPackGeneration(): Promise<void> {
       }
       errorCard.replaceChildren();
       const errorText = document.createElement('div');
-      errorText.textContent = (config.language === 'ru' ? '❌ Исследование не завершено: ' : '❌ Research did not complete: ') + (err.message || 'Unknown error');
+      errorText.textContent = (uiRu ? '❌ Исследование не завершено: ' : '❌ Research did not complete: ') + (err.message || t('studio_unknown_error'));
       errorCard.appendChild(errorText);
 
       const errorHint = document.createElement('div');
       errorHint.style.cssText = 'margin-top:8px;color:#e7b8c2;font-size:0.9em;';
-      errorHint.textContent = config.language === 'ru'
+      errorHint.textContent = uiRu
         ? 'Проверьте VPN/поиск или выберите один из вариантов продолжения.'
         : 'Check VPN/search access or choose one of the recovery options.';
       errorCard.appendChild(errorHint);
@@ -3444,14 +3526,14 @@ async function triggerPackGeneration(): Promise<void> {
       errorActions.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;';
       const retryButton = document.createElement('button');
       retryButton.className = 'btn btn-sec';
-      retryButton.textContent = config.language === 'ru' ? '🔁 Повторить исследование' : '🔁 Retry research';
+      retryButton.textContent = uiRu ? '🔁 Повторить исследование' : '🔁 Retry research';
       retryButton.onclick = () => { errorCard?.remove(); triggerPackGeneration(); };
       errorActions.appendChild(retryButton);
 
       const fallbackButton = document.createElement('button');
       fallbackButton.className = 'btn btn-ghost';
-      fallbackButton.textContent = config.language === 'ru' ? '⚠️ Продолжить без внешней проверки' : '⚠️ Continue without external research';
-      fallbackButton.title = config.language === 'ru'
+      fallbackButton.textContent = uiRu ? '⚠️ Продолжить без внешней проверки' : '⚠️ Continue without external research';
+      fallbackButton.title = uiRu
         ? 'Модель сможет использовать только свои знания; факты не будут подтверждены источниками.'
         : 'The model will use its own knowledge; facts will not be source-verified.';
       fallbackButton.onclick = () => {
@@ -3466,7 +3548,7 @@ async function triggerPackGeneration(): Promise<void> {
       errorCard.appendChild(errorActions);
     }
     const statusEl = document.getElementById('studio-loader-status');
-    if (statusEl) statusEl.textContent = config.language === 'ru' ? '❌ Исследование не завершено' : '❌ Research did not complete';
+    if (statusEl) statusEl.textContent = uiRu ? '❌ Исследование не завершено' : '❌ Research did not complete';
   }
 }
 
@@ -3481,7 +3563,9 @@ function syncReviewLogMirror(): void {
     mirrorLog.scrollTop = mirrorLog.scrollHeight;
     if (badge) {
       const count = mainLog.children.length;
-      badge.textContent = `${count} шагов — нажмите, чтобы развернуть ▾`;
+      badge.textContent = getLanguage() === 'ru'
+        ? `${count} шагов — нажмите, чтобы развернуть ▾`
+        : `${count} steps — click to expand ▾`;
     }
   }
 }
@@ -3549,7 +3633,7 @@ async function buildAndRenderPlanForReview(facts: string, config: any): Promise<
   const confirmBtn = document.getElementById('review-confirm-btn') as HTMLButtonElement | null;
   if (!container || !config) return;
 
-  const isRu = config.language === 'ru';
+  const isRu = getLanguage() === 'ru';
   const spinnerHtml = `<span class="loader-spinner" style="display:inline-block;width:12px;height:12px;border:2px solid rgba(160,111,255,0.25);border-top:2px solid #a06fff;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:7px;vertical-align:middle;"></span>`;
 
   if (rebuildBtn) {
@@ -3809,7 +3893,7 @@ async function triggerFactRefinement(): Promise<void> {
   const currentFacts = factsTextarea.value;
   const comment = commentInput ? commentInput.value.trim() : '';
 
-  const isRu = _pendingGenConfig.language === 'ru';
+  const isRu = getLanguage() === 'ru';
 
   if (refineBtn) {
     refineBtn.disabled = true;
@@ -3872,15 +3956,16 @@ async function confirmResearchAndGenerate(): Promise<void> {
   if (reviewPanel) reviewPanel.classList.add('hidden');
   if (loader) loader.classList.remove('hidden');
 
+  const uiRu = getLanguage() === 'ru';
   const logPanel = document.getElementById('generation-log');
   if (logPanel) {
     // Preserve research phase logs — add a separator
-    logPanel.innerHTML += '<div style="color:#a06fff;font-weight:bold;margin-top:12px;border-top:1px dashed rgba(160,111,255,0.3);padding-top:10px;">🚀 Генерация вопросов на основе подтверждённых фактов...</div>';
+    logPanel.innerHTML += `<div style="color:#a06fff;font-weight:bold;margin-top:12px;border-top:1px dashed rgba(160,111,255,0.3);padding-top:10px;">${uiRu ? '🚀 Генерация вопросов на основе подтверждённых фактов...' : '🚀 Generating questions from verified facts...'}</div>`;
   }
 
   const status = document.getElementById('studio-loader-status');
   if (status) {
-    status.textContent = _pendingGenConfig.language === 'ru' ? '🚀 Генерация пака вопросов...' : '🚀 Generating questions...';
+    status.textContent = uiRu ? '🚀 Генерация пака вопросов...' : '🚀 Generating questions...';
   }
 
   if (_pendingDraftPlan && _pendingDraftPlan.rounds && _pendingDraftPlan.rounds.length > 0) {
@@ -3929,7 +4014,9 @@ async function generatePackWithFacts(presetFacts: string, config: any): Promise<
     );
 
     if (!pack.rounds.some(r => r.themes.some(t => t.questions.length))) {
-      throw new Error('Модель не вернула ни одного вопроса. Попробуйте другую модель или уменьшите размер пака.');
+      throw new Error(getLanguage() === 'ru'
+        ? 'Модель не вернула ни одного вопроса. Попробуйте другую модель или уменьшите размер пака.'
+        : 'The model returned no questions. Try another model or reduce the pack size.');
     }
     creatorPack = pack;
     saveStudioDraft();
@@ -3964,16 +4051,19 @@ async function generatePackWithFacts(presetFacts: string, config: any): Promise<
       renderStudioEditor();
     }
   } catch (err: any) {
+    const uiRu = getLanguage() === 'ru';
     console.error('Error generating pack:', err);
-    appendGenerationLog('❌', err.message || 'Ошибка генерации');
-    appendGenerationLog('💡', 'Проверьте консоль для деталей. Можно закрыть окно и попробовать снова.');
+    appendGenerationLog('❌', err.message || (uiRu ? 'Ошибка генерации' : 'Generation failed'));
+    appendGenerationLog('💡', uiRu
+      ? 'Проверьте консоль для деталей. Можно закрыть окно и попробовать снова.'
+      : 'Check the console for details. You can close this view and try again.');
 
     // Remove spinner, keep log visible
     const spinnerEl = loader?.querySelector('.loader-spinner') as HTMLElement;
     if (spinnerEl) spinnerEl.style.display = 'none';
     const statusEl = document.getElementById('studio-loader-status');
-    if (statusEl) statusEl.textContent = 'Генерация завершилась с ошибкой';
-    alert(err.message || 'Ошибка генерации');
+    if (statusEl) statusEl.textContent = uiRu ? 'Генерация завершилась с ошибкой' : 'Generation failed';
+    alert(err.message || (uiRu ? 'Ошибка генерации' : 'Generation failed'));
     loader?.classList.add('hidden');
     if (spinnerEl) spinnerEl.style.display = '';
     if (creatorPack) renderStudioEditor();
@@ -4003,10 +4093,11 @@ function toggleLastLog(): void {
 
   const header = document.createElement('div');
   header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,0.08);';
+  const uiRu = getLanguage() === 'ru';
   header.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;">
       <span style="font-size:1.1em;">📋</span>
-      <strong style="color:#ccc;font-size:0.95em;">Лог последней генерации</strong>
+      <strong style="color:#ccc;font-size:0.95em;">${uiRu ? 'Лог последней генерации' : 'Last generation log'}</strong>
     </div>
     <button onclick="document.getElementById('log-overlay').remove()" style="background:transparent;border:none;color:#666;font-size:1.2em;cursor:pointer;padding:2px 6px;">✕</button>
   `;
@@ -4020,7 +4111,7 @@ function toggleLastLog(): void {
     const sourcesDiv = document.createElement('div');
     sourcesDiv.style.cssText = 'padding:10px 16px;border-bottom:1px solid rgba(255,255,255,0.06);background:rgba(0,255,213,0.03);';
     sourcesDiv.innerHTML = `
-      <div style="font-size:0.78em;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px;">🌐 Источники Research Agent (${sources.length})</div>
+      <div style="font-size:0.78em;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px;">${uiRu ? `🌐 Источники Research Agent (${sources.length})` : `🌐 Research Agent sources (${sources.length})`}</div>
       ${sources.map((s: string) => {
         try {
           const u = new URL(s);
@@ -4039,11 +4130,11 @@ function toggleLastLog(): void {
 
     const factsToggle = document.createElement('div');
     factsToggle.style.cssText = 'padding:8px 16px;cursor:pointer;display:flex;align-items:center;gap:8px;background:rgba(100,200,100,0.04);user-select:none;';
-    factsToggle.innerHTML = `<span style="font-size:0.82em;color:#888;">📄 Найденные факты (${researchFacts.length} симв.) — нажми для просмотра</span><span class="facts-arrow" style="color:#666;margin-left:auto;">▼</span>`;
+    factsToggle.innerHTML = `<span style="font-size:0.82em;color:#888;">${uiRu ? `📄 Найденные факты (${researchFacts.length} симв.) — нажми для просмотра` : `📄 Collected facts (${researchFacts.length} chars) — click to view`}</span><span class="facts-arrow" style="color:#666;margin-left:auto;">▼</span>`;
 
     const factsBody = document.createElement('pre');
     factsBody.style.cssText = 'display:none;padding:10px 16px;font-family:inherit;font-size:0.78em;color:#9ca;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow-y:auto;background:rgba(0,0,0,0.2);margin:0;';
-    factsBody.textContent = researchFacts.substring(0, 3000) + (researchFacts.length > 3000 ? '\n...(обрезано)' : '');
+    factsBody.textContent = researchFacts.substring(0, 3000) + (researchFacts.length > 3000 ? (uiRu ? '\n...(обрезано)' : '\n...(truncated)') : '');
 
     factsToggle.onclick = () => {
       const visible = factsBody.style.display !== 'none';
@@ -4071,27 +4162,28 @@ function toggleLastLog(): void {
  * Show a prompt modal for generating an extra round via AI
  */
 async function generateExtraRound(): Promise<void> {
+  const uiRu = getLanguage() === 'ru';
   const baseCfg = { ...(window as any)._lastGenerationConfig, ...getCurrentGenerationConfig() };
   if (!baseCfg || !creatorPack) {
-    alert('Сначала сгенерируйте пак через AI или импортируйте существующий!');
+    alert(uiRu ? 'Сначала сгенерируйте пак через AI или импортируйте существующий!' : 'Generate or import a pack first!');
     return;
   }
   
   if (baseCfg.providerText === 'custom' && !baseCfg.customEndpoint) {
-    alert('Укажите Base URL локального сервера в панели генератора.');
+    alert(uiRu ? 'Укажите Base URL локального сервера в панели генератора.' : 'Enter the local server Base URL in the generator sidebar.');
     return;
   }
   if (!['mock', 'custom'].includes(baseCfg.providerText) && !baseCfg.apiKey) {
-    alert(baseCfg.language === 'ru' ? 'Пожалуйста, введите API Ключ в левой панели!' : 'Please enter your API Key in the left panel!');
+    alert(uiRu ? 'Пожалуйста, введите API Ключ в левой панели!' : 'Please enter your API Key in the left panel!');
     return;
   }
 
   // Show prompt modal with ignore context checkbox
   const result = await showAiPromptModal(
-    '🤖 Генерация нового раунда',
-    'О чём будет этот раунд?',
+    uiRu ? '🤖 Генерация нового раунда' : '🤖 Generate new round',
+    uiRu ? 'О чём будет этот раунд?' : 'What should this round be about?',
     baseCfg.prompt || '',
-    'Например: Музыкальные хиты 90-х, или оставь пустым для той же тематики',
+    uiRu ? 'Например: Музыкальные хиты 90-х, или оставь пустым для той же тематики' : 'e.g. 90s music hits, or leave empty for the same topic',
     true // show Ignore Context checkbox
   );
   if (result === null) return; // user cancelled
@@ -4100,7 +4192,7 @@ async function generateExtraRound(): Promise<void> {
   const ignoreContext = result.ignoreContext;
 
   const logPanel = document.getElementById('generation-log');
-  if (logPanel) logPanel.innerHTML = '<div style="color:#555;font-style:italic;" data-placeholder>// Генерация дополнительного раунда в фоне...</div>';
+  if (logPanel) logPanel.innerHTML = `<div style="color:#555;font-style:italic;" data-placeholder>${uiRu ? '// Генерация дополнительного раунда в фоне...' : '// Generating extra round in the background...'}</div>`;
 
   const roundConfig = { ...baseCfg, ...getCurrentGenerationConfig(), prompt: topicText || baseCfg.prompt || creatorPack.packageName, presetPlan: undefined, includeFinalRound: false };
   if (ignoreContext) {
@@ -4117,9 +4209,9 @@ async function generateExtraRound(): Promise<void> {
   globalIndicator.style.cssText = 'position:fixed;bottom:20px;right:20px;background:rgba(160,111,255,0.15);border:1px solid rgba(160,111,255,0.4);border-radius:8px;padding:12px 20px;display:flex;align-items:center;gap:12px;color:#cbb3ff;z-index:9000;box-shadow:0 10px 30px rgba(0,0,0,0.5);backdrop-filter:blur(10px);cursor:pointer;';
   globalIndicator.innerHTML = `
     <div class="loader-spinner" style="width:16px;height:16px;border:2px solid rgba(160,111,255,0.2);border-top:2px solid #a06fff;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-    <span style="font-size:0.9em;font-weight:bold;">Генерация раунда...</span>
+    <span style="font-size:0.9em;font-weight:bold;">${uiRu ? 'Генерация раунда...' : 'Generating round...'}</span>
   `;
-  globalIndicator.title = "Нажмите, чтобы открыть лог генерации";
+  globalIndicator.title = uiRu ? 'Нажмите, чтобы открыть лог генерации' : 'Click to open generation log';
   globalIndicator.onclick = () => {
     const loader = document.getElementById('studio-loader');
     const editor = document.getElementById('studio-editor');
@@ -4137,7 +4229,7 @@ async function generateExtraRound(): Promise<void> {
     hideBtn.id = 'bg-hide-loader-btn';
     hideBtn.className = 'btn btn-ghost';
     hideBtn.style.cssText = 'position:absolute;top:20px;right:20px;z-index:10;';
-    hideBtn.textContent = '🔽 Свернуть лог';
+    hideBtn.textContent = uiRu ? '🔽 Свернуть лог' : '🔽 Hide log';
     hideBtn.onclick = () => {
       const editor = document.getElementById('studio-editor');
       loader.classList.add('hidden');
@@ -4171,10 +4263,10 @@ async function generateExtraRound(): Promise<void> {
 
     renderStudioEditor();
   } catch (err: any) {
-    appendGenerationLog('❌', err.message || 'Ошибка генерации раунда');
+    appendGenerationLog('❌', err.message || (uiRu ? 'Ошибка генерации раунда' : 'Round generation failed'));
     if (creatorPack === targetPack) {
       renderStudioEditor();
-      alert(err.message || 'Не удалось добавить раунд.');
+      alert(err.message || (uiRu ? 'Не удалось добавить раунд.' : 'Failed to add round.'));
     }
   } finally {
     globalIndicator.remove();
@@ -4185,26 +4277,27 @@ async function generateExtraRound(): Promise<void> {
  * Show modal to generate a single AI theme into the given round
  */
 async function showGenerateThemeModal(roundIndex: number): Promise<void> {
+  const uiRu = getLanguage() === 'ru';
   const baseCfg = { ...(window as any)._lastGenerationConfig, ...getCurrentGenerationConfig() };
   if (!baseCfg || !creatorPack) {
-    alert('Сначала сгенерируйте пак через AI или импортируйте существующий!');
+    alert(uiRu ? 'Сначала сгенерируйте пак через AI или импортируйте существующий!' : 'Generate or import a pack first!');
     return;
   }
 
   if (baseCfg.providerText === 'custom' && !baseCfg.customEndpoint) {
-    alert('Укажите Base URL локального сервера в панели генератора.');
+    alert(uiRu ? 'Укажите Base URL локального сервера в панели генератора.' : 'Enter the local server Base URL in the generator sidebar.');
     return;
   }
   if (!['mock', 'custom'].includes(baseCfg.providerText) && !baseCfg.apiKey) {
-    alert(baseCfg.language === 'ru' ? 'Пожалуйста, введите API Ключ в левой панели!' : 'Please enter your API Key in the left panel!');
+    alert(uiRu ? 'Пожалуйста, введите API Ключ в левой панели!' : 'Please enter your API Key in the left panel!');
     return;
   }
 
   const result = await showAiPromptModal(
-    '🎯 Генерация новой темы',
-    'О чём будет эта тема?',
+    uiRu ? '🎯 Генерация новой темы' : '🎯 Generate new theme',
+    uiRu ? 'О чём будет эта тема?' : 'What should this theme be about?',
     baseCfg.prompt || '',
-    'Например: Дискография Серёги Пирата',
+    uiRu ? 'Например: Дискография Серёги Пирата' : 'e.g. Oscar-winning sci-fi films',
     true // show Ignore Context checkbox
   );
   if (result === null || !result.text.trim()) return;
@@ -4213,7 +4306,7 @@ async function showGenerateThemeModal(roundIndex: number): Promise<void> {
   const ignoreContext = result.ignoreContext;
 
   const logPanel = document.getElementById('generation-log');
-  if (logPanel) logPanel.innerHTML = '<div style="color:#555;font-style:italic;" data-placeholder>// Генерация темы в фоне...</div>';
+  if (logPanel) logPanel.innerHTML = `<div style="color:#555;font-style:italic;" data-placeholder>${uiRu ? '// Генерация темы в фоне...' : '// Generating theme in the background...'}</div>`;
 
   const themeConfig = { ...baseCfg, ...getCurrentGenerationConfig(), presetPlan: undefined };
   if (ignoreContext) {
@@ -4230,9 +4323,9 @@ async function showGenerateThemeModal(roundIndex: number): Promise<void> {
   globalIndicator.style.cssText = 'position:fixed;bottom:20px;right:20px;background:rgba(0,255,213,0.15);border:1px solid rgba(0,255,213,0.4);border-radius:8px;padding:12px 20px;display:flex;align-items:center;gap:12px;color:#a1fff0;z-index:9000;box-shadow:0 10px 30px rgba(0,0,0,0.5);backdrop-filter:blur(10px);cursor:pointer;';
   globalIndicator.innerHTML = `
     <div class="loader-spinner" style="width:16px;height:16px;border:2px solid rgba(0,255,213,0.2);border-top:2px solid #00ffd5;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-    <span style="font-size:0.9em;font-weight:bold;">Генерация темы...</span>
+    <span style="font-size:0.9em;font-weight:bold;">${uiRu ? 'Генерация темы...' : 'Generating theme...'}</span>
   `;
-  globalIndicator.title = "Нажмите, чтобы открыть лог генерации";
+  globalIndicator.title = uiRu ? 'Нажмите, чтобы открыть лог генерации' : 'Click to open generation log';
   globalIndicator.onclick = () => {
     const loader = document.getElementById('studio-loader');
     const editor = document.getElementById('studio-editor');
@@ -4250,7 +4343,7 @@ async function showGenerateThemeModal(roundIndex: number): Promise<void> {
     hideBtn.id = 'bg-hide-loader-btn';
     hideBtn.className = 'btn btn-ghost';
     hideBtn.style.cssText = 'position:absolute;top:20px;right:20px;z-index:10;';
-    hideBtn.textContent = '🔽 Свернуть лог';
+    hideBtn.textContent = uiRu ? '🔽 Свернуть лог' : '🔽 Hide log';
     hideBtn.onclick = () => {
       const editor = document.getElementById('studio-editor');
       loader.classList.add('hidden');
@@ -4283,10 +4376,10 @@ async function showGenerateThemeModal(roundIndex: number): Promise<void> {
     
     renderStudioEditor();
   } catch (err: any) {
-    appendGenerationLog('❌', err.message || 'Ошибка генерации темы');
+    appendGenerationLog('❌', err.message || (uiRu ? 'Ошибка генерации темы' : 'Theme generation failed'));
     if (creatorPack?.rounds.includes(targetRound)) {
       renderStudioEditor();
-      alert(err.message || 'Не удалось добавить тему.');
+      alert(err.message || (uiRu ? 'Не удалось добавить тему.' : 'Failed to add theme.'));
     }
   } finally {
     globalIndicator.remove();
@@ -4310,11 +4403,12 @@ function showAiPromptModal(
     const panel = document.createElement('div');
     panel.style.cssText = 'background:#13141f;border:1px solid rgba(160,111,255,0.3);border-radius:14px;width:520px;max-width:92vw;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,0.6);display:flex;flex-direction:column;gap:16px;';
 
+    const uiRu = getLanguage() === 'ru';
     const checkboxHtml = showIgnoreContext ? `
       <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
         <input type="checkbox" id="ai-modal-ignore-context" style="cursor:pointer;">
         <label for="ai-modal-ignore-context" style="font-size:0.85em;color:#aaa;cursor:pointer;">
-          🔄 Игнорировать предыдущий контекст пака
+          ${uiRu ? '🔄 Игнорировать предыдущий контекст пака' : '🔄 Ignore previous pack context'}
         </label>
       </div>
     ` : '';
@@ -4330,8 +4424,8 @@ function showAiPromptModal(
       >${defaultValue}</textarea>
       ${checkboxHtml}
       <div style="display:flex;gap:10px;justify-content:flex-end;">
-        <button id="ai-modal-cancel" style="padding:9px 20px;border-radius:7px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:#aaa;cursor:pointer;font-size:0.9em;">Отмена</button>
-        <button id="ai-modal-ok" style="padding:9px 22px;border-radius:7px;background:linear-gradient(135deg,#a06fff,#ff7096);border:none;color:white;font-weight:bold;cursor:pointer;font-size:0.9em;">✨ Сгенерировать</button>
+        <button id="ai-modal-cancel" style="padding:9px 20px;border-radius:7px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:#aaa;cursor:pointer;font-size:0.9em;">${t('cancel')}</button>
+        <button id="ai-modal-ok" style="padding:9px 22px;border-radius:7px;background:linear-gradient(135deg,#a06fff,#ff7096);border:none;color:white;font-weight:bold;cursor:pointer;font-size:0.9em;">${uiRu ? '✨ Сгенерировать' : '✨ Generate'}</button>
       </div>
     `;
 
@@ -4366,10 +4460,11 @@ function showAiPromptModal(
  * Triggers manual re-review of the current pack from the review report panel.
  */
 async function triggerManualReReview(): Promise<void> {
-  if (!creatorPack || !confirm('Повторное ревью может удалить дубли, изменить цены и число вопросов. Продолжить?')) return;
+  const isRu = getLanguage() === 'ru';
+  if (!creatorPack || !confirm(isRu
+    ? 'Повторное ревью может удалить дубли, изменить цены и число вопросов. Продолжить?'
+    : 'Re-running review may remove duplicates and change prices or question counts. Continue?')) return;
   setStudioBusy(true);
-
-  const isRu = (document.getElementById('creator-lang-select') as HTMLSelectElement)?.value === 'ru';
   const reportPanel = document.getElementById('studio-review-report');
   const loader = document.getElementById('studio-loader');
   const logPanel = document.getElementById('generation-log');
@@ -4426,11 +4521,11 @@ async function triggerManualReReview(): Promise<void> {
     showReviewReport(report);
   } catch (err: any) {
     console.error('Manual re-review failed:', err);
-    appendGenerationLog('❌', err.message || 'Ошибка ревью');
+    appendGenerationLog('❌', err.message || (isRu ? 'Ошибка ревью' : 'Review failed'));
     if (logPanel) (window as any)._lastGenerationLogHTML = logPanel.innerHTML;
     if (loader) loader.classList.add('hidden');
     if (reportPanel) reportPanel.classList.remove('hidden');
-    alert(err.message || 'Ошибка ревью');
+    alert(err.message || (isRu ? 'Ошибка ревью' : 'Review failed'));
   } finally {
     setStudioBusy(false);
   }
@@ -4443,7 +4538,8 @@ async function triggerAIReviewFix(issueIndex: number, report: import('./services
   const issue = report.issues[issueIndex];
   if (!issue || !creatorPack) return;
 
-  const isRu = (document.getElementById('creator-lang-select') as HTMLSelectElement)?.value === 'ru';
+  const isRu = getLanguage() === 'ru';
+  const packLang = ((document.getElementById('creator-lang-select') as HTMLSelectElement)?.value === 'en' ? 'en' : 'ru') as 'ru' | 'en';
   const provider = (document.getElementById('provider-text') as HTMLSelectElement)?.value as any;
   const modelName = (document.getElementById('model-name') as HTMLInputElement)?.value.trim();
   const apiKey = (document.getElementById('creator-api-key') as HTMLInputElement)?.value.trim();
@@ -4457,7 +4553,7 @@ async function triggerAIReviewFix(issueIndex: number, report: import('./services
   // Set loading state on button
   const btn = document.querySelector(`.review-report-aifix-btn[data-idx="${issueIndex}"]`);
   if (btn) {
-    btn.innerHTML = '⏳ Обработка...';
+    btn.innerHTML = isRu ? '⏳ Обработка...' : '⏳ Processing...';
     btn.setAttribute('disabled', 'true');
   }
 
@@ -4466,7 +4562,7 @@ async function triggerAIReviewFix(issueIndex: number, report: import('./services
     modelName,
     apiKey,
     customEndpoint,
-    language: isRu ? 'ru' as const : 'en' as const,
+    language: packLang,
   } as any;
 
   try {
@@ -4487,15 +4583,15 @@ async function triggerAIReviewFix(issueIndex: number, report: import('./services
     } else {
       alert(isRu ? 'Не удалось исправить проблему. Попробуйте еще раз или исправьте вручную.' : 'Failed to fix issue. Please try again or fix manually.');
       if (btn) {
-        btn.innerHTML = '🤖 ИИ Фикс';
+        btn.innerHTML = isRu ? '🤖 ИИ Фикс' : '🤖 AI Fix';
         btn.removeAttribute('disabled');
       }
     }
   } catch (e: any) {
     console.error('AI Fix failed:', e);
-    alert('Error: ' + e.message);
+    alert((isRu ? 'Ошибка: ' : 'Error: ') + e.message);
     if (btn) {
-      btn.innerHTML = '🤖 ИИ Фикс';
+      btn.innerHTML = isRu ? '🤖 ИИ Фикс' : '🤖 AI Fix';
       btn.removeAttribute('disabled');
     }
   }
@@ -4513,7 +4609,7 @@ function showReviewReport(report: import('./services/ai/types').ReviewReport): v
   reportPanel.classList.remove('hidden');
 
   // Build summary
-  const isRu = (document.getElementById('creator-lang-select') as HTMLSelectElement)?.value === 'ru';
+  const isRu = getLanguage() === 'ru';
   const unverified = report.issues.filter(i => !i.autoFixed && i.unverified).length;
   const approved = report.issues.every(i => i.autoFixed || (!i.unverified && i.severity !== 'high'));
   const badge = document.getElementById('creator-report-badge');
@@ -4569,15 +4665,15 @@ function showReviewReport(report: import('./services/ai/types').ReviewReport): v
       const originalIdx = report.issues.indexOf(issue);
       const canOpen = issue.roundIndex !== undefined && issue.themeIndex !== undefined && issue.questionIndex !== undefined;
       const openBtn = canOpen && !issue.autoFixed
-        ? `<button class="review-report-open-btn" data-r="${issue.roundIndex}" data-t="${issue.themeIndex}" data-q="${issue.questionIndex}" style="margin-top: 6px; background: rgba(0,255,213,0.1); border: 1px solid rgba(0,255,213,0.3); color: #00ffd5; padding: 3px 8px; border-radius: 4px; font-size: 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">📝 Открыть вопрос</button>` 
+        ? `<button class="review-report-open-btn" data-r="${issue.roundIndex}" data-t="${issue.themeIndex}" data-q="${issue.questionIndex}" style="margin-top: 6px; background: rgba(0,255,213,0.1); border: 1px solid rgba(0,255,213,0.3); color: #00ffd5; padding: 3px 8px; border-radius: 4px; font-size: 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">${isRu ? '📝 Открыть вопрос' : '📝 Open question'}</button>` 
         : '';
         
       const solveBtn = issue.layer !== 0 && !issue.autoFixed
-        ? `<button class="review-report-solve-btn" data-idx="${originalIdx}" style="margin-top: 6px; margin-left: 6px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #10b981; padding: 3px 8px; border-radius: 4px; font-size: 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">✅ Решено</button>`
+        ? `<button class="review-report-solve-btn" data-idx="${originalIdx}" style="margin-top: 6px; margin-left: 6px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #10b981; padding: 3px 8px; border-radius: 4px; font-size: 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">${isRu ? '✅ Решено' : '✅ Resolved'}</button>`
         : '';
         
       const aiFixBtn = canOpen && issue.layer !== 0 && !issue.unverified && !issue.autoFixed
-        ? `<button class="review-report-aifix-btn" data-idx="${originalIdx}" style="margin-top: 6px; margin-left: 6px; background: rgba(160,111,255,0.15); border: 1px solid rgba(160,111,255,0.4); color: #cbb3ff; padding: 3px 8px; border-radius: 4px; font-size: 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">🤖 ИИ Фикс</button>`
+        ? `<button class="review-report-aifix-btn" data-idx="${originalIdx}" style="margin-top: 6px; margin-left: 6px; background: rgba(160,111,255,0.15); border: 1px solid rgba(160,111,255,0.4); color: #cbb3ff; padding: 3px 8px; border-radius: 4px; font-size: 0.9em; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s;">${isRu ? '🤖 ИИ Фикс' : '🤖 AI Fix'}</button>`
         : '';
 
       return `
@@ -4672,12 +4768,13 @@ function renderStudioEditor(): void {
   document.getElementById('studio-loader')?.classList.add('hidden');
   container.classList.remove('hidden');
   
+  const uiRu = getLanguage() === 'ru';
   // Set package name input
   const packNameInput = document.getElementById('studio-pack-title') as HTMLInputElement;
   if (packNameInput) {
     packNameInput.value = creatorPack.packageName || '✨ AI Generated Pack';
     packNameInput.onchange = () => {
-      if (creatorPack !== null) creatorPack.packageName = packNameInput.value.trim() || 'Новый пак';
+      if (creatorPack !== null) creatorPack.packageName = packNameInput.value.trim() || t('studio_default_pack_name');
       saveStudioDraft();
     };
   }
@@ -4695,7 +4792,7 @@ function renderStudioEditor(): void {
     const btn = document.createElement('button');
     btn.id = `studio-round-tab-${rIdx}`;
     btn.className = 'btn';
-    btn.textContent = (round.isFinal ? '🏆 ' : '') + (round.roundName || `Раунд ${rIdx + 1}`);
+    btn.textContent = (round.isFinal ? '🏆 ' : '') + (round.roundName || `${t('studio_round_prefix')} ${rIdx + 1}`);
     btn.style.cssText = isActive
       ? 'padding: 8px 16px; border-radius: 4px; cursor: pointer; transition: all 0.2s; font-size: 0.95em; background: linear-gradient(135deg, #a06fff, #ff7096); color: white; border: none; font-weight: bold;'
       : 'padding: 8px 16px; border-radius: 4px; cursor: pointer; transition: all 0.2s; font-size: 0.95em; background: rgba(255,255,255,0.03); color: #ccc; border: 1px solid rgba(255,255,255,0.08);';
@@ -4711,13 +4808,13 @@ function renderStudioEditor(): void {
 
     const delBtn = document.createElement('button');
     delBtn.innerHTML = '✖';
-    delBtn.title = 'Удалить раунд';
+    delBtn.title = uiRu ? 'Удалить раунд' : 'Delete round';
     delBtn.style.cssText = 'background: transparent; color: #ef4444; border: none; font-size: 0.85em; cursor: pointer; padding: 4px 6px; transition: transform 0.2s;';
     delBtn.onmouseover = () => delBtn.style.transform = 'scale(1.2)';
     delBtn.onmouseout = () => delBtn.style.transform = 'scale(1)';
     delBtn.onclick = (e) => {
       e.stopPropagation();
-      if (confirm('Вы уверены, что хотите удалить этот раунд?')) {
+      if (confirm(uiRu ? 'Вы уверены, что хотите удалить этот раунд?' : 'Delete this round?')) {
         creatorPack!.rounds.splice(rIdx, 1);
         if (activeRoundIndex >= creatorPack!.rounds.length) {
           activeRoundIndex = Math.max(0, creatorPack!.rounds.length - 1);
@@ -4732,12 +4829,12 @@ function renderStudioEditor(): void {
   // Tab for adding a round
   const addRoundTab = document.createElement('button');
   addRoundTab.className = 'btn';
-  addRoundTab.textContent = '+ Добавить раунд';
+  addRoundTab.textContent = uiRu ? '+ Добавить раунд' : '+ Add round';
   addRoundTab.style.cssText = 'background: rgba(0, 255, 213, 0.1); border: 1px solid rgba(0, 255, 213, 0.3); color: #00ffd5; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 0.95em; font-weight: bold; margin-left: 5px;';
   addRoundTab.onclick = () => {
     activeRoundIndex = regularRoundInsertionIndex(creatorPack!);
     creatorPack!.rounds.splice(activeRoundIndex, 0, {
-      roundName: `Раунд ${activeRoundIndex + 1}`,
+      roundName: `${t('studio_round_prefix')} ${activeRoundIndex + 1}`,
       themes: []
     });
     renderStudioEditor();
@@ -4747,8 +4844,8 @@ function renderStudioEditor(): void {
   // AI Generate Round button
   const aiRoundBtn = document.createElement('button');
   aiRoundBtn.className = 'btn';
-  aiRoundBtn.textContent = '🤖 + Генерировать раунд';
-  aiRoundBtn.title = 'Сгенерировать дополнительный раунд через AI';
+  aiRoundBtn.textContent = uiRu ? '🤖 + Генерировать раунд' : '🤖 + Generate round';
+  aiRoundBtn.title = uiRu ? 'Сгенерировать дополнительный раунд через AI' : 'Generate an extra round with AI';
   aiRoundBtn.style.cssText = 'background: rgba(160,111,255,0.15); border: 1px solid rgba(160,111,255,0.4); color: #cbb3ff; padding: 8px 14px; border-radius: 4px; cursor: pointer; font-size: 0.9em; font-weight: bold;';
   aiRoundBtn.onclick = () => generateExtraRound();
   tabsContainer.appendChild(aiRoundBtn);
@@ -4757,8 +4854,8 @@ function renderStudioEditor(): void {
   if ((window as any)._lastGenerationLogHTML) {
     const logBtn = document.createElement('button');
     logBtn.className = 'btn';
-    logBtn.textContent = '📋 Лог';
-    logBtn.title = 'Посмотреть лог генерации';
+    logBtn.textContent = uiRu ? '📋 Лог' : '📋 Log';
+    logBtn.title = uiRu ? 'Посмотреть лог генерации' : 'View generation log';
     logBtn.style.cssText = 'background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); color: #888; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85em; margin-left: auto;';
     logBtn.onclick = () => toggleLastLog();
     tabsContainer.appendChild(logBtn);
@@ -4771,7 +4868,9 @@ function renderStudioEditor(): void {
   if (!round) {
     const emptyState = document.createElement('div');
     emptyState.style.cssText = 'text-align: center; padding: 40px; color: #888;';
-    emptyState.textContent = 'Нет созданных раундов. Нажмите "+ Добавить Раунд" выше, чтобы начать!';
+    emptyState.textContent = uiRu
+      ? 'Нет созданных раундов. Нажмите "+ Добавить Раунд" выше, чтобы начать!'
+      : 'No rounds yet. Click "+ Add round" above to get started!';
     container.appendChild(emptyState);
     return;
   }
@@ -4786,14 +4885,14 @@ function renderStudioEditor(): void {
       <div class="flex items-center gap-3 w-2/3">
         <input type="text" class="bg-transparent border-0 text-xl font-bold glow-text-purple focus:ring-0 flex-1"
                value="${escapeHtml(round.roundName)}" id="round-name-input-${activeRoundIndex}">
-        <label style="display:flex;align-items:center;gap:6px;background:${round.isFinal ? 'rgba(251,191,36,0.16)' : 'rgba(255,255,255,0.04)'};border:1px solid ${round.isFinal ? 'rgba(251,191,36,0.45)' : 'rgba(255,255,255,0.1)'};padding:4px 10px;border-radius:6px;cursor:pointer;font-size:0.78em;color:${round.isFinal ? '#fde68a' : '#9ca3af'};white-space:nowrap;" title="В финальном раунде игроки по очереди убирают темы, пока не останется одна">
+        <label style="display:flex;align-items:center;gap:6px;background:${round.isFinal ? 'rgba(251,191,36,0.16)' : 'rgba(255,255,255,0.04)'};border:1px solid ${round.isFinal ? 'rgba(251,191,36,0.45)' : 'rgba(255,255,255,0.1)'};padding:4px 10px;border-radius:6px;cursor:pointer;font-size:0.78em;color:${round.isFinal ? '#fde68a' : '#9ca3af'};white-space:nowrap;" title="${uiRu ? 'В финальном раунде игроки по очереди убирают темы, пока не останется одна' : 'In the Final round players ban themes one by one until one remains'}">
           <input type="checkbox" id="round-isfinal-toggle-${activeRoundIndex}" ${round.isFinal ? 'checked' : ''} style="cursor:pointer;accent-color:#fbbf24;">
-          <span>🏆 Финальный раунд (отбрасывание тем)</span>
+          <span>${uiRu ? '🏆 Финальный раунд (отбрасывание тем)' : '🏆 Final round (theme banning)'}</span>
         </label>
       </div>
       <div class="flex gap-2">
-        <button class="studio-btn-copilot-small" id="add-theme-${activeRoundIndex}">＋ Тему</button>
-        <button class="studio-btn-copilot-small" id="ai-theme-${activeRoundIndex}" style="background: rgba(160,111,255,0.2); border-color: rgba(160,111,255,0.5); color: #cbb3ff;">🤖 AI тему</button>
+        <button class="studio-btn-copilot-small" id="add-theme-${activeRoundIndex}">${uiRu ? '＋ Тему' : '＋ Theme'}</button>
+        <button class="studio-btn-copilot-small" id="ai-theme-${activeRoundIndex}" style="background: rgba(160,111,255,0.2); border-color: rgba(160,111,255,0.5); color: #cbb3ff;">${uiRu ? '🤖 AI тему' : '🤖 AI theme'}</button>
       </div>
     </div>
     <div class="studio-themes-container flex flex-col gap-4" id="round-themes-container-${activeRoundIndex}">
@@ -4807,7 +4906,7 @@ function renderStudioEditor(): void {
     nameInput.onchange = () => {
       round.roundName = nameInput.value.trim();
       document.getElementById(`studio-round-tab-${activeRoundIndex}`)!.textContent =
-        (round.isFinal ? '🏆 ' : '') + (round.roundName || `Раунд ${activeRoundIndex + 1}`);
+        (round.isFinal ? '🏆 ' : '') + (round.roundName || `${t('studio_round_prefix')} ${activeRoundIndex + 1}`);
       saveStudioDraft();
     };
   }
@@ -4819,7 +4918,7 @@ function renderStudioEditor(): void {
     };
   }
   document.getElementById(`add-theme-${activeRoundIndex}`)?.addEventListener('click', () => {
-    round.themes.push({ themeName: `Тема ${round.themes.length + 1}`, questions: [] });
+    round.themes.push({ themeName: `${t('studio_theme_prefix')} ${round.themes.length + 1}`, questions: [] });
     renderStudioEditor();
   });
   document.getElementById(`ai-theme-${activeRoundIndex}`)?.addEventListener('click', () => {
@@ -4839,7 +4938,7 @@ function renderStudioEditor(): void {
         <input type="text" class="bg-transparent border-0 font-semibold focus:ring-0 text-lg w-1/2" 
                value="${escapeHtml(theme.themeName)}" id="theme-name-input-${activeRoundIndex}-${tIdx}">
         <div class="flex gap-2">
-          <button class="studio-btn-copilot-small" id="add-question-${activeRoundIndex}-${tIdx}">＋ Вопрос</button>
+          <button class="studio-btn-copilot-small" id="add-question-${activeRoundIndex}-${tIdx}">${uiRu ? '＋ Вопрос' : '＋ Question'}</button>
           <button class="studio-btn-danger-small" id="delete-theme-${activeRoundIndex}-${tIdx}">✕</button>
         </div>
       </div>
@@ -4856,7 +4955,10 @@ function renderStudioEditor(): void {
       };
     }
     document.getElementById(`add-question-${activeRoundIndex}-${tIdx}`)?.addEventListener('click', () => {
-      if (round.isFinal && theme.questions.length) { alert('В финальной теме один вопрос.'); return; }
+      if (round.isFinal && theme.questions.length) {
+        alert(uiRu ? 'В финальной теме один вопрос.' : 'A final theme can have only one question.');
+        return;
+      }
       const nextPrice = round.isFinal ? 1000 : Math.max(0, ...theme.questions.map(q => q.score)) + 100;
       theme.questions.push({
         id: `q-${Math.random().toString(36).substr(2, 9)}`,
@@ -4868,7 +4970,7 @@ function renderStudioEditor(): void {
       renderStudioEditor();
     });
     document.getElementById(`delete-theme-${activeRoundIndex}-${tIdx}`)?.addEventListener('click', () => {
-      if (!confirm('Удалить тему и все её вопросы?')) return;
+      if (!confirm(uiRu ? 'Удалить тему и все её вопросы?' : 'Delete this theme and all its questions?')) return;
       round.themes.splice(tIdx, 1);
       renderStudioEditor();
     });
@@ -4881,7 +4983,9 @@ function renderStudioEditor(): void {
       qCard.className = 'studio-question-card';
       
       const badgeClass = `badge-${q.type}`;
-      const mediaIndicator = q.missingAttachment ? 'Прикрепите файл заново' : q.localFile || q.mediaUrl ? '🖼️ Media' : '📝 Text';
+      const mediaIndicator = q.missingAttachment
+        ? (uiRu ? 'Прикрепите файл заново' : 'Reattach file')
+        : q.localFile || q.mediaUrl ? '🖼️ Media' : '📝 Text';
       const specialIndicator = q.specialType && q.specialType !== 'none' ? '⭐' : '';
 
       qCard.innerHTML = `
@@ -4889,19 +4993,19 @@ function renderStudioEditor(): void {
           <span class="text-sm font-bold text-gray-400">${q.score} ${specialIndicator}</span>
           <span class="studio-q-badge ${escapeHtml(badgeClass)}">${escapeHtml(q.type)}</span>
         </div>
-        <p class="text-sm text-gray-300 line-clamp-2 mt-1 mb-2">${escapeHtml(q.question || 'Введите вопрос')}</p>
+        <p class="text-sm text-gray-300 line-clamp-2 mt-1 mb-2">${escapeHtml(q.question || (uiRu ? 'Введите вопрос' : 'Enter question'))}</p>
         <div class="flex justify-between items-center text-xs text-gray-500">
-          <span class="truncate max-w-[120px]">Ответ: ${escapeHtml(q.answer || 'не указан')}</span>
+          <span class="truncate max-w-[120px]">${uiRu ? 'Ответ:' : 'Answer:'} ${escapeHtml(q.answer || (uiRu ? 'не указан' : 'missing'))}</span>
           <span>${mediaIndicator}</span>
         </div>
       `;
 
       const remove = document.createElement('button');
       remove.className = 'studio-btn-danger-small remove-question';
-      remove.textContent = 'Удалить';
+      remove.textContent = t('studio_delete');
       remove.onclick = event => {
         event.stopPropagation();
-        if (!confirm('Удалить вопрос?')) return;
+        if (!confirm(uiRu ? 'Удалить вопрос?' : 'Delete this question?')) return;
         theme.questions.splice(qIdx, 1);
         renderStudioEditor();
       };
@@ -4973,7 +5077,7 @@ function updateModalMediaPreviews(q: DraftQuestion): void {
     } else if (detected === 'audio') {
       qRender.innerHTML = `<audio src="${escapeHtml(url)}" controls style="width: 100%; outline: none;"></audio>`;
     } else {
-      qRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">📁 Локальный файл: ${escapeHtml(q.localFile.name)}</div>`;
+      qRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">📁 ${getLanguage() === 'ru' ? 'Локальный файл:' : 'Local file:'} ${escapeHtml(q.localFile.name)}</div>`;
     }
   } else if (q.mediaUrl) {
     const url = q.mediaUrl.trim();
@@ -4981,7 +5085,7 @@ function updateModalMediaPreviews(q: DraftQuestion): void {
       hasQ = true;
       qBox.classList.remove('hidden');
       if (url.includes('youtube.com') || url.includes('youtu.be')) {
-        qRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #00ffd5; text-align: center;">📺 YouTube Видео:<br><span style="word-break: break-all; font-size: 0.85em; color: #aaa;">${escapeHtml(url)}</span></div>`;
+        qRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #00ffd5; text-align: center;">📺 ${getLanguage() === 'ru' ? 'YouTube Видео:' : 'YouTube Video:'}<br><span style="word-break: break-all; font-size: 0.85em; color: #aaa;">${escapeHtml(url)}</span></div>`;
       } else if (url.startsWith('data:image/')) {
         qRender.innerHTML = `<img src="${escapeHtml(url)}" style="max-height: 120px; border-radius: 4px; object-fit: contain;">`;
       } else if (url.startsWith('data:video/')) {
@@ -4989,9 +5093,9 @@ function updateModalMediaPreviews(q: DraftQuestion): void {
       } else if (url.startsWith('data:audio/')) {
         qRender.innerHTML = `<audio src="${escapeHtml(url)}" controls style="width: 100%; outline: none;"></audio>`;
       } else if (url.match(/\.(jpeg|jpg|gif|png|webp|svg)/i) || url.startsWith('http')) {
-        qRender.innerHTML = `<img src="${escapeHtml(url)}" style="max-height: 120px; border-radius: 4px; object-fit: contain;" onerror="this.outerHTML='<div style=\'font-size:0.9em;padding:10px;color:#888;\'>🔗 Ссылка на файл: ${escapeHtml(url)}</div>'">`;
+        qRender.innerHTML = `<img src="${escapeHtml(url)}" style="max-height: 120px; border-radius: 4px; object-fit: contain;" onerror="this.outerHTML='<div style=\'font-size:0.9em;padding:10px;color:#888;\'>🔗 ${getLanguage() === 'ru' ? 'Ссылка на файл:' : 'File link:'} ${escapeHtml(url)}</div>'">`;
       } else {
-        qRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">🔗 Имя файла / ссылка: ${escapeHtml(url)}</div>`;
+        qRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">🔗 ${getLanguage() === 'ru' ? 'Имя файла / ссылка:' : 'File name / link:'} ${escapeHtml(url)}</div>`;
       }
     }
   }
@@ -5011,7 +5115,7 @@ function updateModalMediaPreviews(q: DraftQuestion): void {
     } else if (detected === 'audio') {
       aRender.innerHTML = `<audio src="${escapeHtml(url)}" controls style="width: 100%; outline: none;"></audio>`;
     } else {
-      aRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">📁 Файл ответа: ${escapeHtml(q.localAnswerFile.name)}</div>`;
+      aRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">📁 ${getLanguage() === 'ru' ? 'Файл ответа:' : 'Answer file:'} ${escapeHtml(q.localAnswerFile.name)}</div>`;
     }
   } else if (q.answerMediaUrl) {
     const url = q.answerMediaUrl.trim();
@@ -5025,9 +5129,9 @@ function updateModalMediaPreviews(q: DraftQuestion): void {
       } else if (url.startsWith('data:audio/')) {
         aRender.innerHTML = `<audio src="${escapeHtml(url)}" controls style="width: 100%; outline: none;"></audio>`;
       } else if (url.match(/\.(jpeg|jpg|gif|png|webp|svg)/i) || url.startsWith('http')) {
-        aRender.innerHTML = `<img src="${escapeHtml(url)}" style="max-height: 120px; border-radius: 4px; object-fit: contain;" onerror="this.outerHTML='<div style=\'font-size:0.9em;padding:10px;color:#888;\'>🔗 Ссылка ответа: ${escapeHtml(url)}</div>'">`;
+        aRender.innerHTML = `<img src="${escapeHtml(url)}" style="max-height: 120px; border-radius: 4px; object-fit: contain;" onerror="this.outerHTML='<div style=\'font-size:0.9em;padding:10px;color:#888;\'>🔗 ${getLanguage() === 'ru' ? 'Ссылка ответа:' : 'Answer link:'} ${escapeHtml(url)}</div>'">`;
       } else {
-        aRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">🔗 Ссылка ответа: ${escapeHtml(url)}</div>`;
+        aRender.innerHTML = `<div style="font-size: 0.9em; padding: 10px; color: #888;">🔗 ${getLanguage() === 'ru' ? 'Ссылка ответа:' : 'Answer link:'} ${escapeHtml(url)}</div>`;
       }
     }
   }
@@ -5107,7 +5211,7 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
         nameEl.textContent = '📎 ' + q.localFile.name;
         nameEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;max-width:155px;white-space:nowrap;';
         const xBtn = document.createElement('button');
-        xBtn.type = 'button'; xBtn.textContent = '×'; xBtn.title = 'Убрать';
+        xBtn.type = 'button'; xBtn.textContent = '×'; xBtn.title = t('studio_remove');
         xBtn.style.cssText = 'background:none;border:none;color:#a1fff0;cursor:pointer;font-size:1em;padding:0 0 0 4px;line-height:1;flex-shrink:0;';
         xBtn.onclick = (e) => {
           e.stopPropagation();
@@ -5131,7 +5235,7 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
         nameEl.textContent = '📎 ' + q.localAnswerFile.name;
         nameEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;max-width:155px;white-space:nowrap;';
         const xBtn = document.createElement('button');
-        xBtn.type = 'button'; xBtn.textContent = '×'; xBtn.title = 'Убрать';
+        xBtn.type = 'button'; xBtn.textContent = '×'; xBtn.title = t('studio_remove');
         xBtn.style.cssText = 'background:none;border:none;color:#ffb3c6;cursor:pointer;font-size:1em;padding:0 0 0 4px;line-height:1;flex-shrink:0;';
         xBtn.onclick = (e) => {
           e.stopPropagation();
@@ -5185,8 +5289,8 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
 
   // Populate folder dropdowns from creatorFiles (the sidebar "Мультимедиа & Мемы" folder)
   const folderOptionsHtml = creatorFiles.length > 0
-    ? '<option value="">— не выбрано —</option>' +
-      creatorFiles.map((f, i) => `<option value="${i}">${f.name}</option>`).join('')
+    ? `<option value="">${escapeHtml(t('studio_card_folder_none'))}</option>` +
+      creatorFiles.map((f, i) => `<option value="${i}">${escapeHtml(f.name)}</option>`).join('')
     : '';
 
   if (creatorFiles.length > 0 && qFolderWrapper && qFolderSelect) {
@@ -5258,7 +5362,7 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
       if (typeSelect.value === 'select') {
         wrapper?.classList.remove('hidden');
         if (optionsTextarea && !optionsTextarea.value) {
-          optionsTextarea.value = 'Вариант A\nВариант B\nВариант C';
+          optionsTextarea.value = t('studio_card_options_default');
         }
       } else {
         wrapper?.classList.add('hidden');
@@ -5293,7 +5397,7 @@ function saveQuestionEdits(): void {
     q.choices = undefined;
   }
 
-  if (q.missingAttachment && !q.localFile && !q.localAnswerFile && !confirm('Сохранить без старых вложений?')) return;
+  if (q.missingAttachment && !q.localFile && !q.localAnswerFile && !confirm(getLanguage() === 'ru' ? 'Сохранить без старых вложений?' : 'Save without the missing attachments?')) return;
   delete q.missingAttachment;
   creatorPack.rounds[editingRoundIndex].themes[editingThemeIndex].questions[editingQuestionIndex] = q;
   document.getElementById('card-edit-modal')?.classList.add('hidden');
@@ -5314,9 +5418,9 @@ async function triggerCardCopilotRegen(): Promise<void> {
   const q = editingQuestion;
   if (!q) return;
 
-  const language = (document.getElementById('creator-lang-select') as HTMLSelectElement)?.value as any;
-  const instruction = prompt(language === 'ru' 
-    ? 'Введите указание для AI Copilot (например: "сделай вопрос сложнее", "добавь юмора", "переделай в формат теста"): ' 
+  const uiRu = getLanguage() === 'ru';
+  const instruction = prompt(uiRu
+    ? 'Введите указание для AI Copilot (например: "сделай вопрос сложнее", "добавь юмора", "переделай в формат теста"): '
     : 'Enter instructions for AI Copilot (e.g. "make the question harder", "add humor", "rewrite as multiple-choice"):');
   
   if (!instruction || !instruction.trim()) return;
@@ -5326,7 +5430,7 @@ async function triggerCardCopilotRegen(): Promise<void> {
   const modelName = (document.getElementById('model-name') as HTMLInputElement).value.trim();
 
   if (!['mock', 'custom'].includes(provider) && !apiKey) {
-    alert('Пожалуйста, введите API Ключ в боковой панели!');
+    alert(uiRu ? 'Пожалуйста, введите API Ключ в боковой панели!' : 'Please enter an API Key in the sidebar!');
     return;
   }
 
@@ -5371,7 +5475,7 @@ async function triggerCardCopilotRegen(): Promise<void> {
     alert('Failed to regenerate card.');
   } finally {
     if (copilotBtn) {
-      copilotBtn.textContent = '🤖 AI Copilot (Перегенерировать)';
+      copilotBtn.textContent = t('studio_card_copilot_regen');
       copilotBtn.removeAttribute('disabled');
     }
   }
@@ -5390,8 +5494,9 @@ async function triggerCardFactCheck(): Promise<void> {
 
   const question = questionInput.value.trim();
   const answer = answerInput.value.trim();
+  const uiRu = getLanguage() === 'ru';
   if (!question) {
-    alert('Пожалуйста, введите вопрос для проверки.');
+    alert(uiRu ? 'Пожалуйста, введите вопрос для проверки.' : 'Please enter a question to verify.');
     return;
   }
 
@@ -5401,13 +5506,13 @@ async function triggerCardFactCheck(): Promise<void> {
   const searchApiKey = (document.getElementById('creator-search-api-key') as HTMLInputElement)?.value.trim() || '';
 
   if (!['mock', 'custom'].includes(provider) && !apiKey) {
-    alert('Пожалуйста, введите API Ключ в боковой панели!');
+    alert(uiRu ? 'Пожалуйста, введите API Ключ в боковой панели!' : 'Please enter an API Key in the sidebar!');
     return;
   }
 
-  const language = (document.getElementById('creator-lang-select') as HTMLSelectElement)?.value as any || 'ru';
+  const language = (document.getElementById('creator-lang-select') as HTMLSelectElement)?.value as any || getLanguage();
 
-  factCheckBtn.textContent = '🔍 Ищу факты...';
+  factCheckBtn.textContent = t('studio_factcheck_searching');
   factCheckBtn.setAttribute('disabled', 'true');
   resultContainer.innerHTML = '';
   resultContainer.classList.remove('hidden');
@@ -5428,13 +5533,13 @@ async function triggerCardFactCheck(): Promise<void> {
     if (result.correct === null) {
       resultContainer.style.background = 'rgba(255,180,40,0.1)';
       resultContainer.style.borderColor = '#f59e0b';
-      resultContainer.textContent = 'Не проверено. Недостаточно данных. Проверьте источники и подключение к сети.';
+      resultContainer.textContent = t('studio_factcheck_unverified');
     } else if (result.correct) {
       resultContainer.style.background = 'rgba(16, 185, 129, 0.1)';
       resultContainer.style.borderColor = 'rgba(16, 185, 129, 0.3)';
       resultContainer.innerHTML = `
-        <div style="color: #10b981; font-weight: bold;">✅ Подтверждено по источнику</div>
-        ${result.evidence ? `<div style="font-size: 0.85em; color: #aaa;">Цитата: ${escapeHtml(result.evidence)}</div>` : ''}
+        <div style="color: #10b981; font-weight: bold;">${t('studio_factcheck_confirmed')}</div>
+        ${result.evidence ? `<div style="font-size: 0.85em; color: #aaa;">${t('studio_factcheck_quote')} ${escapeHtml(result.evidence)}</div>` : ''}
       `;
     } else {
       resultContainer.style.background = 'rgba(239, 68, 68, 0.1)';
@@ -5442,9 +5547,9 @@ async function triggerCardFactCheck(): Promise<void> {
       
       const textDiv = document.createElement('div');
       textDiv.innerHTML = `
-        <div style="color: #ef4444; font-weight: bold;">⚠️ Есть противоречие с источником.</div>
-        ${result.suggestedCorrection ? `<div style="margin-top: 5px;">Предлагаемый ответ: <strong style="color: white;">${escapeHtml(result.suggestedCorrection)}</strong></div>` : ''}
-        ${result.evidence ? `<div style="font-size: 0.85em; color: #aaa; margin-top: 5px;">Цитата: ${escapeHtml(result.evidence)}</div>` : ''}
+        <div style="color: #ef4444; font-weight: bold;">${t('studio_factcheck_conflict')}</div>
+        ${result.suggestedCorrection ? `<div style="margin-top: 5px;">${t('studio_factcheck_suggested')} <strong style="color: white;">${escapeHtml(result.suggestedCorrection)}</strong></div>` : ''}
+        ${result.evidence ? `<div style="font-size: 0.85em; color: #aaa; margin-top: 5px;">${t('studio_factcheck_quote')} ${escapeHtml(result.evidence)}</div>` : ''}
       `;
       resultContainer.appendChild(textDiv);
       
@@ -5454,10 +5559,10 @@ async function triggerCardFactCheck(): Promise<void> {
         applyBtn.style.padding = '5px 10px';
         applyBtn.style.fontSize = '0.9em';
         applyBtn.style.alignSelf = 'flex-start';
-        applyBtn.textContent = '✅ Применить исправление';
+        applyBtn.textContent = t('studio_factcheck_apply');
         applyBtn.onclick = () => {
           answerInput.value = result.suggestedCorrection!;
-          resultContainer.innerHTML = '<div style="color: #10b981; font-weight: bold;">✅ Исправление применено.</div>';
+          resultContainer.innerHTML = `<div style="color: #10b981; font-weight: bold;">${t('studio_factcheck_applied')}</div>`;
           resultContainer.style.background = 'rgba(16, 185, 129, 0.1)';
           resultContainer.style.borderColor = 'rgba(16, 185, 129, 0.3)';
         };
@@ -5467,9 +5572,9 @@ async function triggerCardFactCheck(): Promise<void> {
 
   } catch (err: any) {
     console.error(err);
-    resultContainer.innerHTML = `<div style="color: #ef4444;">❌ Ошибка проверки: ${escapeHtml(err.message || 'Неизвестная ошибка')}</div>`;
+    resultContainer.innerHTML = `<div style="color: #ef4444;">${t('studio_factcheck_error')} ${escapeHtml(err.message || t('studio_unknown_error'))}</div>`;
   } finally {
-    factCheckBtn.textContent = '🔎 Фактчек';
+    factCheckBtn.textContent = t('studio_card_factcheck');
     factCheckBtn.removeAttribute('disabled');
   }
 }
@@ -5481,7 +5586,7 @@ async function triggerCardFactCheck(): Promise<void> {
  */
 async function compileAndLaunchPack(launchPlay: boolean): Promise<void> {
   if (!creatorPack) return;
-  const issues = validatePack(creatorPack);
+  const issues = validatePack(creatorPack, undefined, getLanguage());
   if (issues.length) {
     alert(issues.slice(0, 6).map(issue => issue.description).join('\n'));
     const { roundIndex, themeIndex, questionIndex } = issues[0];
@@ -5497,9 +5602,10 @@ async function compileAndLaunchPack(launchPlay: boolean): Promise<void> {
   const loaderStatus = document.getElementById('studio-loader-status');
   if (loader) loader.classList.remove('hidden');
   if (loaderStatus) {
-    loaderStatus.textContent = launchPlay 
-      ? 'Интегрируем пак в игровую сессию...' 
-      : 'Компилируем медиа-файлы и собираем .siq архив...';
+    const uiRu = getLanguage() === 'ru';
+    loaderStatus.textContent = launchPlay
+      ? (uiRu ? 'Интегрируем пак в игровую сессию...' : 'Loading pack into game session...')
+      : (uiRu ? 'Компилируем медиа-файлы и собираем .siq архив...' : 'Compiling media files and building .siq archive...');
   }
 
   try {
