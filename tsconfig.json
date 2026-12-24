@@ -39,6 +39,9 @@
       ],
       "@state/*": [
         "./state/*"
+      ],
+      "@sigame/pack-core": [
+        "../packages/pack-core/src/index.ts"
       ]
     }
   },

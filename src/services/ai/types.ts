@@ -64,6 +64,21 @@ export interface DraftQuestion {
   mediaUrl?: string;
   answerMediaUrl?: string;
   specialType?: 'none' | 'cat' | 'auction' | 'secret' | 'sponsored';
+  specialDescription?: string;
+  catTheme?: string;
+  catCost?: string;
+  selectionMode?: string;
+  specialRawTypeName?: string;
+  alternateAnswers?: string[];
+  comments?: string;
+  sources?: string[];
+  factCheck?: {
+    status: 'confirmed' | 'contradicted' | 'unverified';
+    evidenceQuote?: string;
+    sourceUrl?: string;
+    checkedAt?: string;
+    notes?: string;
+  };
   attachedFileName?: string;
   attachedAnswerFileName?: string;
   missingAttachment?: boolean;

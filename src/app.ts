@@ -2534,7 +2534,7 @@ function importExistingSiq(file: File): void {
   // Hide welcome panel initially
   document.getElementById('studio-welcome')?.classList.add('hidden');
 
-  siqService.parseSiq(file).then(({ questions, fileStorage, roundTypes }) => {
+  siqService.parseSiq(file).then(({ questions, fileStorage, roundTypes, packageName }) => {
     if (!questions.length) throw new Error(t('studio_empty_pack_error'));
     const roundsMap = new Map<string, Map<string, DraftQuestion[]>>();
     const roundsOrder: string[] = [];
@@ -2567,11 +2567,21 @@ function importExistingSiq(file: File): void {
         answer: q.answer || '',
         choices: q.answerOptions || [],
         specialType: specType,
+        specialDescription: q.specialDescription,
+        catTheme: q.catTheme,
+        catCost: q.catCost,
+        selectionMode: q.selectionMode,
+        specialRawTypeName: q.specialRawTypeName,
+        alternateAnswers: q.alternateAnswers ? [...q.alternateAnswers] : undefined,
+        comments: q.comments,
+        sources: q.sources ? [...q.sources] : undefined,
+        factCheck: q.factCheck ? { ...q.factCheck } : undefined,
         localFile: localFile,
         localAnswerFile: localAnswerFile,
         mediaUrl: !localFile ? (q.questionImageUrl || q.questionAudioUrl || q.questionVideoUrl || q.audioUrl || q.videoUrl) : undefined,
         answerMediaUrl: !localAnswerFile ? (q.answerImageUrl || q.answerAudioUrl || q.answerVideoUrl) : undefined,
         attachedFileName: localFile ? localFile.name : undefined,
+        attachedAnswerFileName: localAnswerFile ? localAnswerFile.name : undefined,
         originalFiles: files
       });
     });
@@ -2586,7 +2596,7 @@ function importExistingSiq(file: File): void {
 
     resetStudioReport();
     creatorPack = {
-      packageName: file.name.replace(/\.siq$/i, ''),
+      packageName: packageName || file.name.replace(/\.siq$/i, ''),
       rounds: rounds
     };
     activeRoundIndex = 0;
@@ -5174,7 +5184,10 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
 
   if (scoreInput) scoreInput.value = q.score.toString();
   if (typeSelect) typeSelect.value = q.type;
-  if (questionTextarea) questionTextarea.value = q.question;
+  if (questionTextarea) {
+    questionTextarea.value = q.question;
+    questionTextarea.placeholder = q.type === 'mashup' ? t('studio_card_mashup_placeholder') : '';
+  }
   if (answerInput) answerInput.value = q.answer;
   if (mediaInput) mediaInput.value = q.mediaUrl || '';
   if (answerMediaInput) answerMediaInput.value = q.answerMediaUrl || '';
@@ -5248,6 +5261,34 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
         aFileChip.appendChild(nameEl); aFileChip.appendChild(xBtn);
       } else {
         aFileChip.style.display = 'none';
+      }
+    }
+    // — Extra preserved originalFiles chips (e.g. answerAudio alongside answerImage, mashup covers) —
+    const extraFilesContainer = document.getElementById('modal-extra-files-chips') as HTMLDivElement | null;
+    if (extraFilesContainer) {
+      extraFilesContainer.innerHTML = '';
+      const shownFiles = new Set<File>();
+      if (q.localFile) shownFiles.add(q.localFile);
+      if (q.localAnswerFile) shownFiles.add(q.localAnswerFile);
+      const extraEntries: Array<[string, File]> = [];
+      if (q.originalFiles) {
+        for (const [slot, f] of Object.entries(q.originalFiles)) {
+          if (!(f instanceof File) || shownFiles.has(f)) continue;
+          shownFiles.add(f);
+          extraEntries.push([slot, f]);
+        }
+      }
+      if (extraEntries.length > 0) {
+        extraFilesContainer.style.display = 'flex';
+        for (const [slot, f] of extraEntries) {
+          const chip = document.createElement('span');
+          chip.style.cssText = 'display:inline-flex;align-items:center;gap:4px;background:rgba(160,111,255,0.12);border:1px solid rgba(160,111,255,0.3);border-radius:12px;padding:3px 10px;font-size:0.75em;color:#d6bfff;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          chip.textContent = `📦 ${slot}: ${f.name}`;
+          chip.title = `${slot}: ${f.name}`;
+          extraFilesContainer.appendChild(chip);
+        }
+      } else {
+        extraFilesContainer.style.display = 'none';
       }
     }
   };
@@ -5358,6 +5399,9 @@ function openQuestionEditModal(rIdx: number, tIdx: number, qIdx: number): void {
   // Handle select question type dropdown changes dynamically
   if (typeSelect) {
     typeSelect.onchange = () => {
+      if (questionTextarea) {
+        questionTextarea.placeholder = typeSelect.value === 'mashup' ? t('studio_card_mashup_placeholder') : '';
+      }
       const wrapper = document.getElementById('modal-select-options-wrapper');
       if (typeSelect.value === 'select') {
         wrapper?.classList.remove('hidden');
@@ -5381,13 +5425,22 @@ function saveQuestionEdits(): void {
   const q = editingQuestion;
   if (!q) return;
 
+  const typeSelectEl = document.getElementById('modal-card-type') as HTMLSelectElement;
   q.score = parseInt((document.getElementById('modal-card-score') as HTMLInputElement).value) || 100;
-  q.type = (document.getElementById('modal-card-type') as HTMLSelectElement).value as any;
+  q.type = (typeSelectEl.value || q.type || 'text') as any;
   q.question = (document.getElementById('modal-card-question') as HTMLTextAreaElement).value.trim();
   q.answer = (document.getElementById('modal-card-answer') as HTMLInputElement).value.trim();
   q.mediaUrl = (document.getElementById('modal-card-media-url') as HTMLInputElement).value.trim() || undefined;
   q.answerMediaUrl = (document.getElementById('modal-card-answer-media-url') as HTMLInputElement).value.trim() || undefined;
-  q.specialType = (document.getElementById('modal-card-special') as HTMLSelectElement).value as any;
+  const nextSpecial = (document.getElementById('modal-card-special') as HTMLSelectElement).value as any;
+  if (nextSpecial !== q.specialType) {
+    q.specialDescription = undefined;
+    q.catTheme = undefined;
+    q.catCost = undefined;
+    q.selectionMode = undefined;
+    q.specialRawTypeName = undefined;
+  }
+  q.specialType = nextSpecial;
 
   // Read choices
   if (q.type === 'select') {
@@ -5633,6 +5686,15 @@ async function compileAndLaunchPack(launchPlay: boolean): Promise<void> {
             score: q.score,
             played: false,
             specialType: specType,
+            specialDescription: q.specialDescription,
+            catTheme: q.catTheme,
+            catCost: q.catCost,
+            selectionMode: q.selectionMode,
+            specialRawTypeName: q.specialRawTypeName,
+            alternateAnswers: q.alternateAnswers ? [...q.alternateAnswers] : undefined,
+            comments: q.comments,
+            sources: q.sources ? [...q.sources] : undefined,
+            factCheck: q.factCheck ? { ...q.factCheck } : undefined,
             question: q.question,
             answer: q.answer,
             answerOptions: q.choices

@@ -53,6 +53,7 @@ module.exports = (env, argv) => {
         '@media': path.resolve(__dirname, 'src/media'),
         '@utils': path.resolve(__dirname, 'src/utils'),
         '@state': path.resolve(__dirname, 'src/state'),
+        '@sigame/pack-core': path.resolve(__dirname, 'packages/pack-core/src/index.ts'),
       },
     },
     module: {

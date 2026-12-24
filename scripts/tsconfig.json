@@ -1,5 +1,18 @@
 {
   "extends": "../tsconfig.json",
-  "compilerOptions": { "module": "CommonJS", "noEmit": true },
+  "compilerOptions": {
+    "module": "CommonJS",
+    "noEmit": true,
+    "paths": {
+      "@/*": ["../src/*"],
+      "@types/*": ["../src/types/*"],
+      "@services/*": ["../src/services/*"],
+      "@ui/*": ["../src/ui/*"],
+      "@media/*": ["../src/media/*"],
+      "@utils/*": ["../src/utils/*"],
+      "@state/*": ["../src/state/*"],
+      "@sigame/pack-core": ["../packages/pack-core/src/index.ts"]
+    }
+  },
   "include": ["siq-converter.ts"]
 }

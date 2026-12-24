@@ -448,6 +448,11 @@ const translations: Translations = {
   studio_card_type_audio: { ru: 'Аудио / Песня', en: 'Audio / Song' },
   studio_card_type_video: { ru: 'Видео / Фильм', en: 'Video / Clip' },
   studio_card_type_select: { ru: 'Тест (Выбор вариантов)', en: 'Multiple choice' },
+  studio_card_type_mashup: { ru: 'Мэшап (Аудио + 2 обложки)', en: 'Mashup (Audio + 2 covers)' },
+  studio_card_mashup_placeholder: {
+    ru: 'Для мэшапа текст необязателен — используются аудио и обложки из исходного пака',
+    en: 'Optional for mashup — uses audio and cover images from the source pack',
+  },
   studio_card_special_label: { ru: 'Спец. тип (Вопросы-сюрпризы):', en: 'Special type:' },
   studio_card_special_none: { ru: 'Обычный вопрос', en: 'Regular question' },
   studio_card_special_cat: { ru: 'Кот в мешке 🐱', en: 'Cat in a Bag 🐱' },

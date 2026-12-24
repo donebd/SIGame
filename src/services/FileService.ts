@@ -99,7 +99,7 @@ export class FileService {
       let questionId = 1;
 
       for (const questionFolder in structure[rawRoundName]) {
-        if (questionFolder === '.round-type.txt') continue;
+        if (questionFolder === '.round-type.txt' || questionFolder === 'round.meta.json') continue;
         const folderFiles = structure[rawRoundName][questionFolder];
         const question = await this.createQuestion(
           roundName,

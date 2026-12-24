@@ -23,6 +23,20 @@ export interface Question {
     played: boolean;
     specialType?: SpecialType;
     specialDescription?: string;
+    catTheme?: string;
+    catCost?: string;
+    selectionMode?: string;
+    specialRawTypeName?: string;
+    alternateAnswers?: string[];
+    comments?: string;
+    sources?: string[];
+    factCheck?: {
+        status: 'confirmed' | 'contradicted' | 'unverified';
+        evidenceQuote?: string;
+        sourceUrl?: string;
+        checkedAt?: string;
+        notes?: string;
+    };
     question?: string;
     answer?: string;
     // Media for questions (can be text, image, video, audio)

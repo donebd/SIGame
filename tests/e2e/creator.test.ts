@@ -26,14 +26,14 @@ test('demo, explicit final, export, import and play work offline', async ({ page
   expect(xml).toContain('answerOptions');
   page.once('dialog', dialog => dialog.accept());
   await page.setInputFiles('#welcome-import-file-input', { name: 'demo.siq', mimeType: 'application/zip', buffer });
-  await expect(page.locator('#studio-pack-title')).toHaveValue('demo');
+  await expect(page.locator('#studio-pack-title')).toHaveValue('Разминка');
   await page.locator('.studio-question-card').nth(1).click();
   await expect(page.locator('#modal-card-options')).toHaveValue(/Венера.*Юпитер.*Сатурн/s);
   await expect(page.locator('#modal-card-options')).not.toHaveValue(/Юпитер: Юпитер/);
   await page.click('#modal-card-cancel');
   await page.click('#creator-play-btn');
   await expect(page.locator('#creator-studio-modal')).toBeHidden();
-  await expect(page.locator('#game-package-name')).toContainText('demo');
+  await expect(page.locator('#game-package-name')).toContainText('Разминка');
 });
 
 test('cancel discards attachments, reload preserves saved files and names', async ({ page }) => {

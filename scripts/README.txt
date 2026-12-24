@@ -1,5 +1,5 @@
 ============================================================
-  SIGame v2.2.0 | Self-hosted Quiz Engine
+  SIGame v2.3.0 | Self-hosted Quiz Engine
   https://github.com/donebd/SIGame
 ============================================================
 

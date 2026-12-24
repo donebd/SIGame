@@ -8,8 +8,8 @@
 
 **Full-featured multi-format game engine** for hosting local quiz games in the "SIGame" format. 
 
-### 🚀 What's New in v2.2.0: AI Creator Studio & SIQ ↔ Folder Converter!
-Create, edit, and convert quiz packs right in your browser: use **AI Creator Studio** to build packs manually, from an offline demo, or with LLM providers (including local Ollama / LM Studio), and use the **SIQ ↔ Folder Converter** in the Admin Panel or CLI to unpack and repack `.siq` archives.
+### 🚀 What's New in v2.3.0: MCP Server, Shared Pack Core & Lossless SIQ Round-Trips!
+SIGame now ships with **`@sigame/pack-core`** and a local stdio **MCP server (`@sigame/mcp-server`)** so AI agents (Codex, Claude Code, Cursor, Antigravity) can create, inspect, edit, validate, and convert `.siq` packs directly using 5 tools (`pack`, `read_pack`, `edit_pack`, `changes`, `media`). This release also brings lossless SIQ v4 round-trip fixes (markers, `auction`, `.avif`/`.opus`, `select` choices) and Creator Studio `mashup` / metadata preservation fixes. See [`docs/MCP_SETUP.md`](docs/MCP_SETUP.md) for quick setup.
 
 **Full vibe-coded project** for hosting local quiz games in the "SIGame" format (similar to "What? Where? When?").
 
@@ -557,6 +557,17 @@ MyGamePack/
    - Use UTF-8 encoding
    - Line breaks are supported
    - HTML tags can be used (carefully!)
+
+## MCP Server (AI Agent Integration)
+
+Manage `.siq` and folder quiz packs from **Codex**, **Claude Code**, **Cursor**, **Antigravity**, or any stdio MCP client:
+
+```bash
+npm install
+npm run mcp:build
+```
+
+The server exposes 5 tools (`pack`, `read_pack`, `edit_pack`, `changes`, `media`), sandboxed via `--allowed-roots`, with pure-JS media inspection (no `ffprobe` required) and SSRF-guarded network access enabled by default (`--offline` to disable). For copy-paste client configs and auto-setup instructions you can hand directly to an AI agent, see [`docs/MCP_SETUP.md`](docs/MCP_SETUP.md).
 
 ## License
 

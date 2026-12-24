@@ -543,8 +543,9 @@ input[type=range] {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     position: relative;
+    padding-top: 38px;
 }
 
 .round-info {
@@ -1309,7 +1310,8 @@ input[type=range] {
     justify-content: center;
     width: 100%;
     max-width: 100%;
-    padding: 20px;
+    padding: 16px 20px 20px;
+    margin: auto 0;
     box-sizing: border-box;
 }
 
@@ -1330,7 +1332,7 @@ input[type=range] {
     align-items: center;
     /* Removed max-height and overflow to prevent animation clipping/scrollbars */
     /* Handled by parent container */
-    padding: 40px;
+    padding: 20px 40px 30px;
     width: 100%;
     box-sizing: border-box;
     overflow: visible;

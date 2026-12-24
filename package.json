@@ -1,8 +1,11 @@
 {
   "name": "SIGame",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "SIGame Engine - Multi-format Open Source Web Quiz Engine",
   "main": "dist/SIGame.html",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "start": "concurrently \"npm run peer-server\" \"webpack serve --mode development\"",
     "peer-server": "peerjs --port 9001 --key peerjs --path /",
@@ -16,7 +19,11 @@
     "test:e2e": "playwright test",
     "test:release": "node scripts/test-release.cjs",
     "siq:to-folder": "ts-node --project scripts/tsconfig.json scripts/siq-converter.ts --to-folder",
-    "siq:to-siq": "ts-node --project scripts/tsconfig.json scripts/siq-converter.ts --to-siq"
+    "siq:to-siq": "ts-node --project scripts/tsconfig.json scripts/siq-converter.ts --to-siq",
+    "pack-core:build": "npm run build --workspace=@sigame/pack-core",
+    "mcp:build": "npm run build --workspace=@sigame/pack-core && npm run build --workspace=@sigame/mcp-server",
+    "mcp:start": "node packages/mcp-server/dist/index.js",
+    "mcp:type-check": "npm run type-check --workspace=@sigame/pack-core && npm run type-check --workspace=@sigame/mcp-server"
   },
   "keywords": [
     "quiz",

@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.3.0] - 2026-12-24
+
+### Added
+- **Shared Pack Core (`@sigame/pack-core`)**: Zero-DOM TypeScript library (npm workspace) for lossless `.siq` ↔ folder conversion (`pack.meta.json`), deterministic entity IDs, validation, playtime stats, and transactional pack editing with locks, checkpoints, undo/redo, and staged changesets.
+  - Rewired browser `SiqService` and CLI `scripts/siq-converter.ts` onto `@sigame/pack-core`, eliminating duplicated XML serialization logic.
+- **Local MCP Server (`@sigame/mcp-server`, `sigame-mcp`)**: Manage `.siq` and folder quiz packs from external AI coding agents (Codex, Claude Code, Cursor, Antigravity) over stdio using **5 unified tools**: `pack`, `read_pack`, `edit_pack`, `changes`, and `media`.
+  - Pure-JS media inspection via `music-metadata` and image header parsing (no FFmpeg/`ffprobe` required).
+  - Sandboxed `--allowed-roots` file access with atomic writes and `.bak` backups on overwrite.
+  - SSRF-guarded external URL checks and media embedding enabled by default (`--offline` flag to opt out).
+  - Includes self-contained agent setup guide at `docs/MCP_SETUP.md`, MCP resources (`sigame://packs`, `sigame://pack/{packId}/outline`, `sigame://pack/{packId}/report`, `sigame://schema/pack`, `sigame://examples/demo`), and prompts.
+- **Creator Studio Extra Media Chips**: Edit modal now displays read-only chips for additional preserved `originalFiles` (such as `answerAudio` alongside `answerImage`, and `mashup` cover assets).
+
+### Fixed
+- **Real-world `.siq` Round-Trip Fidelity**:
+  - Splits SIQ v4 `<scenario>` items at `<atom type="marker"/>` into question vs answer media (eliminating false orphan audio files).
+  - Recognizes `<type name="auction"/>` as an alias for `stake`, preserves `<wrong><answer>` host hints via `extraChildrenXml`, and preserves primary media ordering (`image` + `audio`).
+  - Fixes magic-byte detection for `.avif` (`ftypavif`/`mif1`) and `.opus` (`OggS`), and trims/deduplicates legacy `"Label: Label"` `select` choices.
+  - Adds pure-JS UTF-8 codec fallback for environments without global `TextEncoder`.
+- **Creator Studio**:
+  - Adds missing `mashup` option to `#modal-card-type` (previously opening and saving a `mashup` card overwrote `q.type` with `""`) and updates the question placeholder for `mashup` cards.
+  - Preserves extended metadata across `.siq` import, editing, launch, and export (`cat` `theme`/`cost`, `secret` `selectionMode`, `specialDescription`, `alternateAnswers`, `comments`, `sources`, `factCheck`).
+  - Uses XML `<package name="...">` instead of the filename on `.siq` import.
+- **TV Screen Layout**: Fixes flexbox top-overflow in `.tv-round-container` so `#tv-round-info` no longer clips behind the holiday lights garland on tall `mashup` cards.
+- **MCP Server & Validator Polish**:
+  - Auto-probes durations for small embedded audio blobs (`<= 2 MB`) on `pack(open)` and `media(attach)` so playtime estimates are immediately accurate.
+  - Mirrors failed external URL checks (`EXTERNAL_MEDIA_BLOCKED`, `EXTERNAL_MEDIA_UNREACHABLE`) into `issues[]` and `counts`.
+  - Rejects archive extensions (`.siq`/`.zip`) when `pack(convert)` targets a folder (and `.siq` for `folder_zip`).
+  - Returns simulated `issues[]` with `issuesAreSimulated: true` on `edit_pack(mode: "stage")`, aborts staging when zero operations are valid (preserving mixed batches for partial apply), supports `/pattern/flags` regex literals and substring round/theme fallback in `read_pack`, deduplicates mirrored `questionAudio`/`questionVideo` aliases in `media(inspect)`, and keeps `issuesDelta` clean on round/theme renames.
+
 ## [2.2.0] - 2026-12-24
 
 ### Added
