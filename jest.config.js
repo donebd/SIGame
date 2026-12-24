@@ -5,6 +5,7 @@ module.exports = {
     roots: ['<rootDir>/tests'],
     testPathIgnorePatterns: ['<rootDir>/tests/e2e'],
     moduleNameMapper: {
+        '^@utils/(.*)$': '<rootDir>/src/utils/$1',
         // Mock CSS/Static assets if imported in TS files
         '\\.(css|less)$': '<rootDir>/tests/__mocks__/styleMock.js',
     },

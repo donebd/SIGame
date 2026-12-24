@@ -1,3 +1,4 @@
+import { optionParts } from '../utils/answerOptions';
 import JSZip from 'jszip';
 import { XMLParser } from 'fast-xml-parser';
 import { Question, FileStorage, QuestionType, SpecialType } from '../types';
@@ -103,7 +104,8 @@ export class SiqService {
             switch (ext) {
                 case 'png': return 'image/png';
                 case 'jpg':
-                case 'jpeg': return 'image/jpeg';
+                case 'jpeg':
+                case 'jpe': return 'image/jpeg';
                 case 'gif': return 'image/gif';
                 case 'webp': return 'image/webp';
                 case 'mp3': return 'audio/mpeg';
@@ -264,7 +266,7 @@ export class SiqService {
                     const answers = this.asArray(q.right?.answer);
                     let answerText = answers.length > 0 ? this.getText(answers[0]) : '';
 
-                    if (answerData.text) {
+                    if (answerData.text && answerData.text.trim() !== answerText.trim()) {
                         answerText = answerText ? `${answerText} (${answerData.text})` : answerData.text;
                     }
 
@@ -414,18 +416,18 @@ export class SiqService {
                         specialDescription: specialDesc,
 
                         // Question Media URLs
-                        questionImageUrl: (!isMashup && questionData.image) ? URL.createObjectURL(questionData.image) : undefined,
-                        questionAudioUrl: (!isMashup && questionData.audio) ? URL.createObjectURL(questionData.audio) : undefined,
-                        questionVideoUrl: (!isMashup && questionData.video) ? URL.createObjectURL(questionData.video) : undefined,
+                        questionImageUrl: (!isMashup && questionData.image) ? URL.createObjectURL(questionData.image) : (!isMashup ? questionData.imageUrl : undefined),
+                        questionAudioUrl: (!isMashup && questionData.audio) ? URL.createObjectURL(questionData.audio) : (!isMashup ? questionData.audioUrl : undefined),
+                        questionVideoUrl: (!isMashup && questionData.video) ? URL.createObjectURL(questionData.video) : (!isMashup ? questionData.videoUrl : undefined),
 
                         // Answer Media URLs
-                        answerImageUrl: answerData.image ? URL.createObjectURL(answerData.image) : undefined,
-                        answerAudioUrl: answerData.audio ? URL.createObjectURL(answerData.audio) : undefined,
-                        answerVideoUrl: answerData.video ? URL.createObjectURL(answerData.video) : undefined,
+                        answerImageUrl: answerData.image ? URL.createObjectURL(answerData.image) : answerData.imageUrl,
+                        answerAudioUrl: answerData.audio ? URL.createObjectURL(answerData.audio) : answerData.audioUrl,
+                        answerVideoUrl: answerData.video ? URL.createObjectURL(answerData.video) : answerData.videoUrl,
 
                         // Original media (legacy compat)
-                        audioUrl: isMashup ? (mainAudioFile ? URL.createObjectURL(mainAudioFile) : undefined) : (questionData.audio ? URL.createObjectURL(questionData.audio) : undefined),
-                        videoUrl: questionData.video ? URL.createObjectURL(questionData.video) : undefined,
+                        audioUrl: isMashup ? (mainAudioFile ? URL.createObjectURL(mainAudioFile) : undefined) : (questionData.audio ? URL.createObjectURL(questionData.audio) : questionData.audioUrl),
+                        videoUrl: questionData.video ? URL.createObjectURL(questionData.video) : questionData.videoUrl,
                         audioFileName: isMashup ? mainAudioFile?.name : questionData.audio?.name,
                         videoFileName: questionData.video?.name,
 
@@ -528,13 +530,13 @@ export class SiqService {
         image?: File;
         images?: File[];
         audio?: File;
-        video?: File;
+        video?: File; imageUrl?: string; audioUrl?: string; videoUrl?: string;
     }> {
         let type: QuestionType = 'text';
         let textParts: string[] = [];
         let images: File[] = [];
         let audio: File | undefined;
-        let video: File | undefined;
+        let video: File | undefined; let imageUrl: string | undefined; let audioUrl: string | undefined; let videoUrl: string | undefined; const isDirectUrl = (s: string) => /^(https?:\/\/|data:)/i.test(s.trim());
 
         for (const item of items) {
             const content = item.text;
@@ -548,21 +550,21 @@ export class SiqService {
                     break;
                 case 'image':
                     if (content) {
-                        const img = await extractor(content, 'Images');
-                        if (img) images.push(img);
+                        if (isDirectUrl(content)) { imageUrl = content.trim(); } else { const img = await extractor(content, 'Images'); if (img) images.push(img); }
+
                         if (type === 'text') type = 'image';
                     }
                     break;
                 case 'voice':
                 case 'audio': // Added explicit support for 'audio' type
                     if (content) {
-                        audio = await extractor(content, 'Audio');
+                        if (isDirectUrl(content)) { audioUrl = content.trim(); } else { audio = await extractor(content, 'Audio'); }
                         if (type === 'text') type = 'audio';
                     }
                     break;
                 case 'video':
                     if (content) {
-                        video = await extractor(content, 'Video');
+                        if (isDirectUrl(content)) { videoUrl = content.trim(); } else { video = await extractor(content, 'Video'); }
                         type = 'video';
                     }
                     break;
@@ -575,13 +577,29 @@ export class SiqService {
             image: images[0],
             images,
             audio,
-            video
+            video, imageUrl, audioUrl, videoUrl
         };
     }
 
     /**
      * Build .siq file from questions and file storage
      */
+    private async tryFetchUrlBlob(url: string): Promise<Blob | null> {
+        if (!url || /youtube\.com|youtu\.be/i.test(url)) return null;
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 5000);
+            const res = await fetch(url, { signal: controller.signal });
+            clearTimeout(timer);
+            if (!res.ok) return null;
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('text/html')) return null;
+            return await res.blob();
+        } catch {
+            return null;
+        }
+    }
+
     async buildSiq(
         questions: Question[],
         fileStorage: FileStorage,
@@ -652,8 +670,8 @@ export class SiqService {
                     const audioName = files.audio ? `${q.id}_audio.${getExt(files.audio, 'mp3')}` : `${q.id}_audio.mp3`;
                     const videoName = files.video ? `${q.id}_video.${getExt(files.video, 'mp4')}` : `${q.id}_video.mp4`;
                     const qimageName = files.questionImage ? `${q.id}_qimage.${getExt(files.questionImage, 'jpg')}` : `${q.id}_qimage.jpg`;
-                    const qaudioName = files.questionAudio ? `${q.id}_qaudio.${getExt(files.questionAudio, 'mp3')}` : `${q.id}_qaudio.mp3`;
-                    const qvideoName = files.questionVideo ? `${q.id}_qvideo.${getExt(files.questionVideo, 'mp4')}` : `${q.id}_qvideo.mp4`;
+                    const qaudioName = (files.questionAudio && files.questionAudio !== files.audio) ? `${q.id}_qaudio.${getExt(files.questionAudio, 'mp3')}` : audioName;
+                    const qvideoName = (files.questionVideo && files.questionVideo !== files.video) ? `${q.id}_qvideo.${getExt(files.questionVideo, 'mp4')}` : videoName;
 
                     const aimageName = files.answerImage ? `${q.id}_aimage.${getExt(files.answerImage, 'jpg')}` : `${q.id}_aimage.jpg`;
                     const aaudioName = files.answerAudio ? `${q.id}_aaudio.${getExt(files.answerAudio, 'mp3')}` : `${q.id}_aaudio.mp3`;
@@ -726,13 +744,13 @@ export class SiqService {
                         }
                         if (files.questionVideo) {
                             xml += `                  <item type="video">@${escapeXml(qvideoName)}</item>\n`;
-                            zip.file(`Video/${qvideoName}`, files.questionVideo);
+                            zip.file(`Video/${qvideoName}`, files.questionVideo); } if (!files.questionImage && q.questionImageUrl) { const blob = await this.tryFetchUrlBlob(q.questionImageUrl); if (blob) { zip.file(`Images/${qimageName}`, blob); xml += `                  <item type="image">@${escapeXml(qimageName)}</item>\n`; } else { xml += `                  <item type="image" isRef="False">${escapeXml(q.questionImageUrl)}</item>\n`; } } if (!files.audio && !files.questionAudio && (q.questionAudioUrl || q.audioUrl)) { const aUrl = (q.questionAudioUrl || q.audioUrl)!; const blob = await this.tryFetchUrlBlob(aUrl); if (blob) { zip.file(`Audio/${audioName}`, blob); xml += `                  <item type="voice">@${escapeXml(audioName)}</item>\n`; } else { xml += `                  <item type="voice" isRef="False">${escapeXml(aUrl)}</item>\n`; } } if (!files.video && !files.questionVideo && (q.questionVideoUrl || q.videoUrl)) { const vUrl = (q.questionVideoUrl || q.videoUrl)!; xml += `                  <item type="video" isRef="False">${escapeXml(vUrl)}</item>\n`;
                         }
                     }
                     xml += `                </param>\n`;
 
                     // Answer param (if present)
-                    const hasAnswerContent = q.answer || files.answerImage || files.answerAudio || files.answerVideo;
+                    const hasAnswerContent = q.answer || files.answerImage || files.answerAudio || files.answerVideo || q.answerImageUrl || q.answerAudioUrl || q.answerVideoUrl;
                     if (hasAnswerContent && q.type !== 'mashup') {
                         xml += `                <param name="answer" type="content">\n`;
                         if (q.answer) {
@@ -748,7 +766,7 @@ export class SiqService {
                         }
                         if (files.answerVideo) {
                             xml += `                  <item type="video">@${escapeXml(avideoName)}</item>\n`;
-                            zip.file(`Video/${avideoName}`, files.answerVideo);
+                            zip.file(`Video/${avideoName}`, files.answerVideo); } if (!files.answerImage && q.answerImageUrl) { const blob = await this.tryFetchUrlBlob(q.answerImageUrl); if (blob) { zip.file(`Images/${aimageName}`, blob); xml += `                  <item type="image">@${escapeXml(aimageName)}</item>\n`; } else { xml += `                  <item type="image" isRef="False">${escapeXml(q.answerImageUrl)}</item>\n`; } } if (!files.answerAudio && q.answerAudioUrl) { const blob = await this.tryFetchUrlBlob(q.answerAudioUrl); if (blob) { zip.file(`Audio/${aaudioName}`, blob); xml += `                  <item type="voice">@${escapeXml(aaudioName)}</item>\n`; } else { xml += `                  <item type="voice" isRef="False">${escapeXml(q.answerAudioUrl)}</item>\n`; } } if (!files.answerVideo && q.answerVideoUrl) { xml += `                  <item type="video" isRef="False">${escapeXml(q.answerVideoUrl)}</item>\n`;
                         }
                         xml += `                </param>\n`;
                     }
@@ -758,9 +776,7 @@ export class SiqService {
                         xml += `                <param name="answerType" type="string">select</param>\n`;
                         xml += `                <param name="answerOptions" type="group">\n`;
                         q.answerOptions.forEach((opt, idx) => {
-                            const parts = opt.split(':');
-                            const name = parts[0]?.trim() || String(idx);
-                            const val = parts.slice(1).join(':')?.trim() || opt;
+                            const [name, val] = optionParts(opt, idx);
                             xml += `                  <param name="${escapeXml(name)}" type="string">${escapeXml(val)}</param>\n`;
                         });
                         xml += `                </param>\n`;
@@ -782,7 +798,7 @@ export class SiqService {
                             xml += `                <atom type="video">@${escapeXml(videoName)}</atom>\n`;
                         }
                         if (files.questionImage) {
-                            xml += `                <atom type="image">@${escapeXml(qimageName)}</atom>\n`;
+                            xml += `                <atom type="image">@${escapeXml(qimageName)}</atom>\n`; } else if (q.questionImageUrl) { const hasPackedImg = Boolean(zip.file(`Images/${qimageName}`)); xml += `                <atom type="image">${escapeXml(hasPackedImg ? '@' + qimageName : q.questionImageUrl)}</atom>\n`; } if (!files.audio && !files.questionAudio && (q.questionAudioUrl || q.audioUrl)) { const aUrl = (q.questionAudioUrl || q.audioUrl)!; const hasPackedAud = Boolean(zip.file(`Audio/${audioName}`)); xml += `                <atom type="voice">${escapeXml(hasPackedAud ? '@' + audioName : aUrl)}</atom>\n`; } if (!files.video && !files.questionVideo && (q.questionVideoUrl || q.videoUrl)) { const vUrl = (q.questionVideoUrl || q.videoUrl)!; xml += `                <atom type="video">${escapeXml(vUrl)}</atom>\n`;
                         }
                     }
                     xml += `              </scenario>\n`;
@@ -817,7 +833,8 @@ export class SiqService {
     async exportToFolderZip(
         questions: Question[],
         fileStorage: FileStorage,
-        packageName: string
+        packageName: string,
+        roundTypes: Record<string, 'regular' | 'final'> = {}
     ): Promise<Blob> {
         const zip = new JSZip();
 
@@ -837,8 +854,13 @@ export class SiqService {
         for (const q of questions) {
             const roundIndex = uniqueRounds.indexOf(q.round);
             const roundDir = `${roundIndex + 1}. ${safeFolderName(q.round)}`;
+            zip.file(`${roundDir}/.round-type.txt`, roundTypes[q.round] || 'regular');
             const questionDir = safeFolderName(`${q.category} - ${q.score}`);
             const basePath = `${roundDir}/${questionDir}`;
+
+            if (q.type === 'select' && q.answerOptions) {
+                zip.file(`${basePath}/answerOptions.json`, JSON.stringify(q.answerOptions, null, 2));
+            }
 
             // 1. Text files
             if (q.question) {
@@ -847,8 +869,8 @@ export class SiqService {
             if (q.answer) {
                 zip.file(`${basePath}/answer.txt`, q.answer);
             }
-            if (q.specialType && q.specialDescription) {
-                zip.file(`${basePath}/special.txt`, `${q.specialType}\n${q.specialDescription}`);
+            if (q.specialType) {
+                zip.file(`${basePath}/special.txt`, `${q.specialType}\n${q.specialDescription ?? ''}`);
             }
 
             // 2. Media files

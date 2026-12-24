@@ -10,12 +10,8 @@ describe('Full Pack Integration Tests', () => {
         service = new SiqService();
     });
 
-    test('should parse Degenerativnoe_iskusstvo_5.siq correctly', async () => {
-        if (!fs.existsSync(packPath)) {
-            console.warn('Pack not found at ' + packPath + ', skipping test.');
-            return;
-        }
-
+    const testWithPack = fs.existsSync(packPath) ? test : test.skip;
+    testWithPack('should parse Degenerativnoe_iskusstvo_5.siq correctly', async () => {
         const buffer = fs.readFileSync(packPath);
         const fileName = path.basename(packPath);
 

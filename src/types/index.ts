@@ -133,7 +133,7 @@ export interface RoundData {
 
 /** Payload for a video sync event sent to the TV screen */
 export interface VideoSyncEvent {
-    event: 'play' | 'pause' | 'seek' | 'rate';
+    event: 'play' | 'pause' | 'seek' | 'rate' | 'timeupdate' | 'ended';
     currentTime: number;
     isPlaying: boolean;
     playbackRate: number;

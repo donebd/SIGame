@@ -39,15 +39,19 @@ export class FinalRoundView {
         themesGrid.style.width = '100%';
         themesGrid.style.maxWidth = '800px';
 
-        const activeThemes = questions.filter(q => !bannedThemes.includes(q.category));
+        const themeQuestions = new Map<string, Question>();
+        for (const question of questions) {
+            if (!themeQuestions.has(question.category)) themeQuestions.set(question.category, question);
+        }
+        const activeThemes = [...themeQuestions.values()].filter(q => !bannedThemes.includes(q.category));
 
         // If only one theme remains, show "Play" button for it
-        if (activeThemes.length === 1 && questions.length > 1) {
+        if (activeThemes.length === 1) {
             const lastTheme = activeThemes[0];
             this.renderPlayButton(wrapper, lastTheme);
         } else {
             // Render theme buttons
-            questions.forEach(q => {
+            for (const q of themeQuestions.values()) {
                 const isBanned = bannedThemes.includes(q.category);
                 const btn = document.createElement('button');
                 btn.className = `btn ${isBanned ? 'btn-banned' : 'btn-theme'}`;
@@ -70,7 +74,7 @@ export class FinalRoundView {
                 }
 
                 themesGrid.appendChild(btn);
-            });
+            }
             wrapper.appendChild(themesGrid);
         }
 

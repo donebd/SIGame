@@ -1,3 +1,4 @@
+import { parseOptions } from '../utils/answerOptions';
 /**
  * File Service - handles file operations and question parsing
  * Single Responsibility: Processing uploaded files and creating question objects
@@ -77,7 +78,8 @@ export class FileService {
    */
   async processFiles(
     structure: FileStructure
-  ): Promise<{ questions: Question[]; fileStorage: FileStorage }> {
+  ): Promise<{ questions: Question[]; fileStorage: FileStorage; roundTypes: Record<string, 'regular' | 'final'> }> {
+    const roundTypes: Record<string, 'regular' | 'final'> = {};
     const rounds: { [roundName: string]: Question[] } = {};
     const fileStorage: FileStorage = {};
 
@@ -91,10 +93,13 @@ export class FileService {
 
     for (const rawRoundName of rawRounds) {
       const roundName = rawRoundName.replace(/^\d+\.\s+/, '');
+      const marker = structure[rawRoundName]['.round-type.txt']?.[0];
+      roundTypes[roundName] = marker && (await readTextFile(marker)).trim() === 'final' ? 'final' : 'regular';
       rounds[roundName] = [];
       let questionId = 1;
 
       for (const questionFolder in structure[rawRoundName]) {
+        if (questionFolder === '.round-type.txt') continue;
         const folderFiles = structure[rawRoundName][questionFolder];
         const question = await this.createQuestion(
           roundName,
@@ -115,7 +120,7 @@ export class FileService {
       rounds[roundName].sort((a, b) => a.score - b.score);
     }
 
-    return { questions: Object.values(rounds).flat(), fileStorage };
+    return { questions: Object.values(rounds).flat(), fileStorage, roundTypes };
   }
 
   /**
@@ -155,7 +160,8 @@ export class FileService {
     }
 
     // Detect question type
-    const type = detectQuestionType(files);
+    const options = files.find(f => f.name === 'answerOptions.json');
+    const type = options ? 'select' : detectQuestionType(files);
     const audioFile = findAudioFile(files);
     const videoFile = findVideoFile(files);
     const images = findImageFiles(files);
@@ -193,6 +199,7 @@ export class FileService {
       round: roundName,
       type,
       category,
+      answerOptions: options ? parseOptions(await readTextFile(options)) : undefined,
       score,
       played: false,
       specialType: specialType || undefined,

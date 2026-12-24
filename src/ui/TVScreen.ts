@@ -7,6 +7,7 @@ import { BaseUI } from './BaseUI';
 import { GameState, Question, Player, RoundData } from '../types/index';
 import { getTypeIcon, getTypeName, getSpecialTypeName, scaleTextToFit } from '../utils/helpers';
 import { t } from '../utils/i18n';
+import { escapeHtml } from '../utils/html';
 
 export class TVScreen extends BaseUI {
   private roundData: Record<string, unknown> | null = null;
@@ -174,7 +175,7 @@ export class TVScreen extends BaseUI {
       charsHtml += `</div>`;
 
       // Render info card (combined)
-      const names = group.players.map(p => `<span class="res-name-item color-${p.id}">${p.name}</span>`).join(', ');
+      const names = group.players.map(p => `<span class="res-name-item color-${p.id}">${escapeHtml(p.name)}</span>`).join(', ');
 
       let infoHtml = `
             <div class="player-info-card">
@@ -206,7 +207,7 @@ export class TVScreen extends BaseUI {
             <div class="loser-item" style="--i: ${i}">
                 <div class="head">😐</div>
                 <div class="body"></div>
-                <div class="res-name color-${p.id}">${p.name}</div>
+                <div class="res-name color-${p.id}">${escapeHtml(p.name)}</div>
                 <div class="res-score">${p.score}</div>
             </div>
             `;
@@ -438,12 +439,115 @@ export class TVScreen extends BaseUI {
   }
 
   /**
+   * Helper to parse YouTube Video ID from a URL
+   */
+  private getYouTubeId(url: string): string | null {
+    if (!url) return null;
+    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+    const match = url.match(regExp);
+    return (match && match[2].length === 11) ? match[2] : null;
+  }
+
+  /**
+   * Builds a clean YouTube embed URL supporting optional ?start=/&t= and &end= fragment bounds.
+   */
+  private buildYouTubeEmbedUrl(rawUrl: string, ytId: string): string {
+    const params = new URLSearchParams({
+      autoplay: '0',
+      enablejsapi: '1',
+      controls: '0',
+      rel: '0',
+      modestbranding: '1',
+      iv_load_policy: '3',
+      disablekb: '1',
+      fs: '0',
+      playsinline: '1',
+      origin: window.location.origin,
+    });
+
+    try {
+      const parsed = new URL(rawUrl, window.location.origin);
+      const startParam = parsed.searchParams.get('start') || parsed.searchParams.get('t');
+      const endParam = parsed.searchParams.get('end');
+      if (startParam) {
+        const startSec = parseInt(startParam.replace(/s$/i, ''), 10);
+        if (!isNaN(startSec) && startSec > 0) params.set('start', String(startSec));
+      }
+      if (endParam) {
+        const endSec = parseInt(endParam.replace(/s$/i, ''), 10);
+        if (!isNaN(endSec) && endSec > 0) params.set('end', String(endSec));
+      }
+    } catch { /* ignore URL parse errors */ }
+
+    return `https://www.youtube.com/embed/${ytId}?${params.toString()}`;
+  }
+
+  /**
+   * Creates or returns the YouTube iframe wrapped in a clipping container that hides
+   * the top YouTube video title bar (preventing title spoilers before the answer is revealed).
+   */
+  private ensureYouTubeIframe(tvVideo: HTMLVideoElement, hideTitleBar: boolean): { wrapper: HTMLElement; iframe: HTMLIFrameElement } {
+    let wrapper = document.getElementById('tv-youtube-wrapper') as HTMLElement | null;
+    let iframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
+
+    if (!wrapper) {
+      wrapper = document.createElement('div');
+      wrapper.id = 'tv-youtube-wrapper';
+      wrapper.style.position = 'relative';
+      wrapper.style.width = '100%';
+      wrapper.style.height = '60vh';
+      wrapper.style.overflow = 'hidden';
+      wrapper.style.borderRadius = '10px';
+      tvVideo.parentElement?.appendChild(wrapper);
+    }
+
+    if (!iframe) {
+      iframe = document.createElement('iframe');
+      iframe.id = 'tv-youtube-iframe';
+      iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      iframe.style.width = '100%';
+      iframe.style.border = 'none';
+      iframe.onload = () => {
+        iframe?.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', '*');
+        const shouldPlay = iframe?.dataset.shouldPlay === 'true';
+        const cmd = shouldPlay ? 'playVideo' : 'pauseVideo';
+        iframe?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: cmd, args: [] }), '*');
+        setTimeout(() => {
+          if (iframe && !iframe.classList.contains('hidden')) {
+            iframe.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', '*');
+            const retryCmd = iframe.dataset.shouldPlay === 'true' ? 'playVideo' : 'pauseVideo';
+            iframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: retryCmd, args: [] }), '*');
+          }
+        }, 300);
+      };
+      wrapper.appendChild(iframe);
+    } else if (iframe.parentElement !== wrapper) {
+      iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      wrapper.appendChild(iframe);
+    }
+
+    if (hideTitleBar) {
+      iframe.style.height = 'calc(100% + 120px)';
+      iframe.style.marginTop = '-60px';
+    } else {
+      iframe.style.height = '100%';
+      iframe.style.marginTop = '0';
+    }
+
+    return { wrapper, iframe };
+  }
+
+  /**
    * Stop all media (video and audio)
    */
   private stopMedia(): void {
     const video = document.getElementById('tv-video-player') as HTMLVideoElement;
     if (video) {
       video.pause();
+    }
+    const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement;
+    if (ytIframe) {
+      ytIframe.dataset.shouldPlay = 'false'; ytIframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
     }
     // Stop round specific media if any
     const roundMediaElements = document.querySelectorAll('#tv-round video, #tv-round audio');
@@ -457,8 +561,12 @@ export class TVScreen extends BaseUI {
    */
   public playVideo(): void {
     const video = document.getElementById('tv-video-player') as HTMLVideoElement;
-    if (video) {
+    if (video && !video.classList.contains('hidden')) {
       video.play().catch(e => console.error('TV Play Error:', e));
+    }
+    const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement;
+    if (ytIframe && !ytIframe.classList.contains('hidden')) {
+      ytIframe.dataset.shouldPlay = 'true'; ytIframe.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', '*'); ytIframe.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
     }
   }
 
@@ -469,6 +577,10 @@ export class TVScreen extends BaseUI {
     const video = document.getElementById('tv-video-player') as HTMLVideoElement;
     if (video) {
       video.pause();
+    }
+    const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement;
+    if (ytIframe) {
+      ytIframe.dataset.shouldPlay = 'false'; ytIframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
     }
   }
 
@@ -509,9 +621,8 @@ export class TVScreen extends BaseUI {
 
     let gridHTML = '';
     Object.keys(categories)
-      .sort()
       .forEach((catName) => {
-        gridHTML += `<div class="tv-category"><div class="tv-cat-title">${catName}</div><div class="tv-cat-cards">`;
+        gridHTML += `<div class="tv-category"><div class="tv-cat-title">${escapeHtml(catName)}</div><div class="tv-cat-cards">`;
         categories[catName]
           .sort((a, b) => (a.score || 0) - (b.score || 0))
           .forEach((question) => {
@@ -628,10 +739,10 @@ export class TVScreen extends BaseUI {
     if (roundInfo) {
       if (isFinalRound) {
         // Only show category - the structure is Category — Score баллов
-        roundInfo.innerHTML = `<span id="tv-round-category">${currentQuestion.category || t('no_category')}</span><span id="tv-round-score" class="hidden"></span>`;
+        roundInfo.innerHTML = `<span id="tv-round-category">${escapeHtml(currentQuestion.category || t('no_category'))}</span><span id="tv-round-score" class="hidden"></span>`;
       } else {
         // Normal layout
-        roundInfo.innerHTML = `<span id="tv-round-category">${currentQuestion.category || t('no_category')}</span> — <span id="tv-round-score">${(currentQuestion.score || 0)}</span> баллов`;
+        roundInfo.innerHTML = `<span id="tv-round-category">${escapeHtml(currentQuestion.category || t('no_category'))}</span> — <span id="tv-round-score">${(currentQuestion.score || 0)}</span> баллов`;
       }
     }
 
@@ -1082,16 +1193,54 @@ export class TVScreen extends BaseUI {
     const videoSrc = (visible.answer && roundData?.answerVideo) ? roundData.answerVideo : roundData?.video;
 
     if (videoSrc) {
-      // Only update src if it's different to avoid reloading
-      if (tvVideo.src !== videoSrc) {
-        tvVideo.src = videoSrc;
-      }
-      if (state.isVideoPlaying) {
-        tvVideo.play().catch((error) => {
-          console.error('TVScreen: Ошибка воспроизведения видео:', error);
-        });
-      } else {
+      const ytId = this.getYouTubeId(videoSrc);
+      const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
+
+      if (ytId) {
+        // Hide standard video element
+        tvVideo.classList.add('hidden');
         tvVideo.pause();
+
+        // Setup YouTube iframe
+        let iframe = ytIframe;
+        if (!iframe) {
+          iframe = document.createElement('iframe');
+          iframe.id = 'tv-youtube-iframe';
+          iframe.style.width = '100%';
+          iframe.style.height = '60vh';
+          iframe.style.border = 'none';
+          iframe.style.borderRadius = '10px';
+          /* appended by ensureYouTubeIframe */
+        }
+        
+        const { wrapper: ytWrap, iframe: ensuredIframe } = this.ensureYouTubeIframe(tvVideo, !visible.answer); iframe = ensuredIframe; iframe.dataset.shouldPlay = state.isVideoPlaying ? 'true' : 'false'; ytWrap.classList.remove('hidden'); const expectedSrc = this.buildYouTubeEmbedUrl(videoSrc, ytId);
+        if (iframe.src !== expectedSrc) {
+          iframe.src = expectedSrc;
+        }
+        iframe.classList.remove('hidden');
+
+        // Toggle YouTube state
+        if (state.isVideoPlaying) {
+          iframe.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
+        } else {
+          iframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+        }
+      } else {
+        // Regular video file
+        document.getElementById('tv-youtube-wrapper')?.classList.add('hidden'); if (ytIframe) ytIframe.classList.add('hidden');
+        tvVideo.classList.remove('hidden');
+
+        // Only update src if it's different to avoid reloading
+        if (tvVideo.src !== videoSrc) {
+          tvVideo.src = videoSrc;
+        }
+        if (state.isVideoPlaying) {
+          tvVideo.play().catch((error) => {
+            console.error('TVScreen: Ошибка воспроизведения видео:', error);
+          });
+        } else {
+          tvVideo.pause();
+        }
       }
     }
   }
@@ -1108,10 +1257,6 @@ export class TVScreen extends BaseUI {
 
     const tvVideo = document.getElementById('tv-video-player') as HTMLVideoElement;
     if (!tvVideo) return false;
-
-    if (tvVideo.src !== roundData.answerVideo) {
-      tvVideo.src = roundData.answerVideo;
-    }
 
     // Show the video container (normally only visible for 'video' type questions)
     const videoContent = document.getElementById('tv-video-content');
@@ -1136,10 +1281,48 @@ export class TVScreen extends BaseUI {
     const videoPlayer = videoContent?.querySelector('.video-player');
     if (videoPlayer) videoPlayer.classList.remove('hidden');
 
-    if (state.isVideoPlaying) {
-      tvVideo.play().catch(err => console.error('Answer video play error:', err));
-    } else {
+    const videoSrc = roundData.answerVideo;
+    const ytId = this.getYouTubeId(videoSrc);
+    const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
+
+    if (ytId) {
+      tvVideo.classList.add('hidden');
       tvVideo.pause();
+
+      let iframe = ytIframe;
+      if (!iframe) {
+        iframe = document.createElement('iframe');
+        iframe.id = 'tv-youtube-iframe';
+        iframe.style.width = '100%';
+        iframe.style.height = '60vh';
+        iframe.style.border = 'none';
+        iframe.style.borderRadius = '10px';
+        /* appended by ensureYouTubeIframe */
+      }
+      const { wrapper: ytWrap, iframe: ensuredIframe } = this.ensureYouTubeIframe(tvVideo, !visible.answer); iframe = ensuredIframe; iframe.dataset.shouldPlay = state.isVideoPlaying ? 'true' : 'false'; ytWrap.classList.remove('hidden'); const expectedSrc = this.buildYouTubeEmbedUrl(videoSrc, ytId);
+      if (iframe.src !== expectedSrc) {
+        iframe.src = expectedSrc;
+      }
+      iframe.classList.remove('hidden');
+
+      if (state.isVideoPlaying) {
+        iframe.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
+      } else {
+        iframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+      }
+    } else {
+      document.getElementById('tv-youtube-wrapper')?.classList.add('hidden'); if (ytIframe) ytIframe.classList.add('hidden');
+      tvVideo.classList.remove('hidden');
+
+      if (tvVideo.src !== videoSrc) {
+        tvVideo.src = videoSrc;
+      }
+
+      if (state.isVideoPlaying) {
+        tvVideo.play().catch(err => console.error('Answer video play error:', err));
+      } else {
+        tvVideo.pause();
+      }
     }
 
     return true;
@@ -1290,15 +1473,15 @@ export class TVScreen extends BaseUI {
 
     let previewHTML = `
       <div class="special-card-entrance" style="text-align:center; padding:40px;">
-        <div style="font-size:6em; margin-bottom:20px;">${data.specialIcon || '❓'}</div>
+        <div style="font-size:6em; margin-bottom:20px;">${escapeHtml(data.specialIcon || '❓')}</div>
         <h1 style="color:var(--accent); margin-bottom:30px; font-size:3em;">
-          ${data.specialTypeName || 'СПЕЦИАЛЬНЫЙ РАУНД'}
+          ${escapeHtml(data.specialTypeName || 'СПЕЦИАЛЬНЫЙ РАУНД')}
         </h1>`;
 
     if (data.specialDescription && data.specialDescription.trim()) {
       previewHTML += `
         <div style="background:rgba(0,0,0,0.5); padding:30px; border-radius:15px; margin:30px 0; border:2px solid var(--secondary);">
-          <p style="font-size:1.5em; white-space: pre-wrap;">${data.specialDescription}</p>
+          <p style="font-size:1.5em; white-space: pre-wrap;">${escapeHtml(data.specialDescription)}</p>
         </div>`;
     }
 

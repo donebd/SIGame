@@ -237,9 +237,9 @@ describe('SiqService Translator Tests', () => {
         expect(parsed.questions).toHaveLength(2);
         expect(parsed.questions[0].category).toBe('History');
         expect(parsed.questions[0].question).toBe('Who was the first president?');
-        expect(parsed.questions[0].answer).toBe('George Washington (George Washington)');
+        expect(parsed.questions[0].answer).toBe('George Washington');
         const parsedQ2 = parsed.questions[1];
-        expect(parsedQ2.answer).toBe('Bach (Bach)');
+        expect(parsedQ2.answer).toBe('Bach');
         expect(parsed.fileStorage[parsedQ2.id]?.audio).toBeDefined();
     });
 

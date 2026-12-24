@@ -406,17 +406,17 @@ export class GameController {
         try {
             const result = await this.siqService.parseSiq(file);
 
-            // Merge file storage
-            const currentStorage = this.fileService.getFileStorage();
-            const newStorage = { ...currentStorage, ...result.fileStorage };
-            this.fileService.setFileStorage(newStorage);
-
-            // Set round types
-            if (result.roundTypes) {
-                Object.entries(result.roundTypes).forEach(([name, type]) => {
-                    this.stateManager.setRoundType(name, type);
-                });
-            }
+            // A new pack replaces the old media and round metadata. Merging
+            // these structures leaves stale files/final-round flags behind.
+            this.fileService.setFileStorage(result.fileStorage);
+            this.stateManager.updateState({
+                roundTypes: result.roundTypes || {},
+                bannedThemes: [],
+                mode: 'GRID',
+                currentRoundId: null,
+                currentQuestionId: null,
+                specialMode: null,
+            });
 
             // Create game state - preserve order of appearance
             const roundNames: string[] = [];

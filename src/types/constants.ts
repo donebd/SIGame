@@ -2,7 +2,8 @@
  * Application constants
  */
 
-export const APP_VERSION = '2.0.0';
+// Keep the runtime banner aligned with package.json until the next release is cut.
+export const APP_VERSION = '2.2.0';
 export const BROADCAST_CHANNEL_NAME = 'sigame_v2';
 export const SAVE_DEBOUNCE = 2000;
 export const AUTO_SAVE_INTERVAL = 30000;

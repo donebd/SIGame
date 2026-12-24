@@ -3,8 +3,8 @@ const path = require('path');
 const JSZip = require('jszip');
 
 async function main() {
-    const origPath = 'C:\\Users\\dbakin\\Downloads\\kultovoe.siq.siq';
-    const newPath = 'C:\\Users\\dbakin\\Downloads\\kultovoe.siq_folder.siq';
+    const origPath = 'C:\\Users\\dbakin\\Downloads\\kultovoe.siq';
+    const newPath = 'C:\\Users\\dbakin\\Downloads\\kultovoe (1).siq';
 
     if (!fs.existsSync(origPath)) {
         console.error(`Original pack not found at: ${origPath}`);
@@ -25,6 +25,19 @@ async function main() {
     const origZip = await JSZip.loadAsync(fs.readFileSync(origPath));
     const newZip = await JSZip.loadAsync(fs.readFileSync(newPath));
 
+    const crypto = require('crypto');
+    function getHash(buffer) {
+        return crypto.createHash('sha256').update(buffer).digest('hex');
+    }
+
+    const newHashes = new Set();
+    for (const file of Object.keys(newZip.files)) {
+        if (newZip.files[file].dir) continue;
+        if (file === 'content.xml') continue;
+        const buf = await newZip.files[file].async('nodebuffer');
+        newHashes.add(getHash(buf));
+    }
+
     const origFiles = Object.keys(origZip.files);
 
     // Parse content.xml of original to find referenced media
@@ -38,7 +51,7 @@ async function main() {
         referencedInOrigXml.add(clean.toLowerCase());
     });
 
-    // Let's see what files are in original but not in new
+    // Let's see what files are in original but not in new (by binary hash)
     const onlyInOrigOrphaned = [];
     const onlyInOrigReferenced = [];
 
@@ -46,7 +59,10 @@ async function main() {
         if (origZip.files[file].dir) continue;
         if (file === 'content.xml') continue;
 
-        if (!newZip.files[file]) {
+        const origBuf = await origZip.files[file].async('nodebuffer');
+        const origHash = getHash(origBuf);
+
+        if (!newHashes.has(origHash)) {
             const baseName = path.basename(file).toLowerCase();
             if (referencedInOrigXml.has(baseName)) {
                 onlyInOrigReferenced.push({ file, baseName });

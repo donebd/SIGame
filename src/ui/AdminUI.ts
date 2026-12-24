@@ -8,6 +8,7 @@ import { GameState, Player, Question } from '../types/index';
 import { getTypeIcon, getTypeName } from '../utils/helpers';
 import { t } from '../utils/i18n';
 import { GameController } from '../services/GameController';
+import { escapeHtml } from '../utils/html';
 
 export class AdminUI extends BaseUI {
     constructor(containerId: string, private gameController: GameController) {
@@ -223,7 +224,7 @@ export class AdminUI extends BaseUI {
                 contentPanel.innerHTML = `
           <div class="question-content">
             <h4>${t('question_audio')}</h4>
-            ${question.question ? `<p><strong>${t('question_label')}</strong> ${question.question}</p>` : ''}
+            ${question.question ? `<p><strong>${t('question_label')}</strong> ${escapeHtml(question.question)}</p>` : ''}
             <p>${t('audio_file')} ${question.audioFileName || 'audio.mp3'}</p>
           </div>
         `;
@@ -235,7 +236,7 @@ export class AdminUI extends BaseUI {
                 contentPanel.innerHTML = `
           <div class="question-content">
             <h4>${t('question_video')}</h4>
-            ${question.question ? `<p><strong>${t('question_label')}</strong> ${question.question}</p>` : ''}
+            ${question.question ? `<p><strong>${t('question_label')}</strong> ${escapeHtml(question.question)}</p>` : ''}
             <p>${t('video_file')} ${question.videoFileName || 'video.mp4'}</p>
           </div>
         `;
@@ -248,17 +249,17 @@ export class AdminUI extends BaseUI {
                 let textQuestionHTML = `
           <div class="question-content">
             <h4>${headerText}</h4>
-            <p>${question.question || t('question_not_specified')}</p>`;
+            <p>${escapeHtml(question.question || t('question_not_specified'))}</p>`;
 
                 // Show question media if exists
                 if (question.questionImageUrl) {
-                    textQuestionHTML += `<img src="${question.questionImageUrl}" class="preview-img" style="margin-top:10px; max-width:100%;">`;
+                    textQuestionHTML += `<img src="${escapeHtml(question.questionImageUrl)}" class="preview-img" style="margin-top:10px; max-width:100%;">`;
                 }
                 if (question.questionVideoUrl) {
-                    textQuestionHTML += `<video src="${question.questionVideoUrl}" controls style="margin-top:10px; max-width:100%;"></video>`;
+                    textQuestionHTML += `<video src="${escapeHtml(question.questionVideoUrl)}" controls style="margin-top:10px; max-width:100%;"></video>`;
                 }
                 if (question.questionAudioUrl) {
-                    textQuestionHTML += `<audio src="${question.questionAudioUrl}" controls style="margin-top:10px; width:100%;"></audio>`;
+                    textQuestionHTML += `<audio src="${escapeHtml(question.questionAudioUrl)}" controls style="margin-top:10px; width:100%;"></audio>`;
                 }
 
                 textQuestionHTML += `</div>`;
@@ -270,20 +271,20 @@ export class AdminUI extends BaseUI {
                 let selectHTML = `
           <div class="question-content">
             <h4>${t('question_select')}</h4>
-            <p>${question.question || t('question_not_specified')}</p>`;
+            <p>${escapeHtml(question.question || t('question_not_specified'))}</p>`;
 
                 if (question.answerOptions) {
                     selectHTML += `<div class="answer-options-grid" style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:15px;">`;
                     question.answerOptions.forEach(opt => {
-                        selectHTML += `<div class="answer-option" style="padding:10px; background:rgba(255,255,255,0.1); border-radius:4px; border:1px solid rgba(255,255,255,0.2)">${opt}</div>`;
+                        selectHTML += `<div class="answer-option" style="padding:10px; background:rgba(255,255,255,0.1); border-radius:4px; border:1px solid rgba(255,255,255,0.2)">${escapeHtml(opt)}</div>`;
                     });
                     selectHTML += `</div>`;
                 }
 
                 // Show media if exists
-                if (question.questionImageUrl) selectHTML += `<img src="${question.questionImageUrl}" class="preview-img" style="margin-top:10px; max-width:100%;">`;
-                if (question.questionVideoUrl) selectHTML += `<video src="${question.questionVideoUrl}" controls style="margin-top:10px; max-width:100%;"></video>`;
-                if (question.questionAudioUrl) selectHTML += `<audio src="${question.questionAudioUrl}" controls style="margin-top:10px; width:100%;"></audio>`;
+                if (question.questionImageUrl) selectHTML += `<img src="${escapeHtml(question.questionImageUrl)}" class="preview-img" style="margin-top:10px; max-width:100%;">`;
+                if (question.questionVideoUrl) selectHTML += `<video src="${escapeHtml(question.questionVideoUrl)}" controls style="margin-top:10px; max-width:100%;"></video>`;
+                if (question.questionAudioUrl) selectHTML += `<audio src="${escapeHtml(question.questionAudioUrl)}" controls style="margin-top:10px; width:100%;"></audio>`;
 
                 selectHTML += `</div>`;
                 contentPanel.innerHTML = selectHTML;
@@ -313,18 +314,18 @@ export class AdminUI extends BaseUI {
         let answerHTML = `
       <div class="answer-content">
         <h4>${t('answer')}</h4>
-        <p>${answerText}</p>`;
+        <p>${escapeHtml(answerText)}</p>`;
 
         // Show answer media if exists
         if (question.answerImageUrl) {
-            answerHTML += `<img src="${question.answerImageUrl}" class="preview-img" style="margin-top:10px; max-width:100%;">`;
+            answerHTML += `<img src="${escapeHtml(question.answerImageUrl)}" class="preview-img" style="margin-top:10px; max-width:100%;">`;
         }
         if (question.answerVideoUrl) {
             // Video plays via the video-controls panel; just indicate it's present
             answerHTML += `<div style="margin-top:10px; padding:10px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.2); border-radius:6px; color:#aaa; font-size:0.9em;">🎬 ${t('answer_has_video') || 'Answer video — use ▶ controls to play'}</div>`;
         }
         if (question.answerAudioUrl) {
-            answerHTML += `<audio src="${question.answerAudioUrl}" controls style="margin-top:10px; width:100%;"></audio>`;
+            answerHTML += `<audio src="${escapeHtml(question.answerAudioUrl)}" controls style="margin-top:10px; width:100%;"></audio>`;
         }
 
         answerHTML += `</div>`;

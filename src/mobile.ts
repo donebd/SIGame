@@ -1,6 +1,7 @@
 import Peer, { DataConnection } from 'peerjs';
 import { GameAction, BroadcastMessage, GameState, Player, Question } from './types/index';
 import { PEER_HOST, PEER_PORT } from './config';
+import { escapeHtml } from './utils/html';
 
 // UI Elements
 const statusDot = document.querySelector('.status-dot') as HTMLElement;
@@ -59,10 +60,10 @@ function renderGrid(state: GameState) {
         categories[q.category].push(q);
     });
 
-    Object.keys(categories).sort().forEach(cat => {
+    Object.keys(categories).forEach(cat => {
         const catBlock = document.createElement('div');
         catBlock.className = 'cat-block';
-        catBlock.innerHTML = `<div class="cat-title">${cat}</div>`;
+        catBlock.innerHTML = `<div class="cat-title">${escapeHtml(cat)}</div>`;
 
         const row = document.createElement('div');
         row.className = 'q-row';
@@ -271,7 +272,7 @@ function updatePlayersList(players: Player[]) {
 
         card.innerHTML = `
             <div class="player-score">${p.score}</div>
-            <div class="player-name">${p.name}</div>
+            <div class="player-name">${escapeHtml(p.name)}</div>
         `;
 
         // Single tap to select
@@ -509,7 +510,13 @@ function send(msg: any) {
     if (conn && conn.open) {
         // Show loader for state-changing actions
         if (msg.type === 'GAME_ACTION' || msg.type === 'REQUEST_SYNC') {
-            if (loaderEl) loaderEl.classList.remove('hidden');
+            if (loaderEl) {
+                loaderEl.classList.remove('hidden');
+                // Some host actions intentionally return no state change (for
+                // example rejecting removal of the last player). Never leave
+                // the phone blocked forever when no response is emitted.
+                window.setTimeout(() => loaderEl.classList.add('hidden'), 8000);
+            }
         }
         conn.send(msg);
     }

@@ -28,5 +28,26 @@ Web-based self-hosted game engine for offline quiz parties in the "SIGame" forma
 - `dist/SIGame.html` — **single self-contained HTML** (JS+CSS inlined via custom Webpack plugin)
 - `dist/mobile.html` — lightweight mobile remote control (NOT inlined; separate JS file)
 
+## AI Generator Subsystem (`src/services/ai/`)
+Modular multi-agent quiz generator with agentic tool-use:
+- `AiGeneratorService.ts` — thin facade (orchestrator)
+- `AgentOrchestrator.ts` — generic agentic loop (LLM calls tools, gets results, repeats)
+- `PromptBuilder.ts` — system/user prompt templates
+- `ReviewerPromptBuilder.ts` — review-specific prompts
+- `ResearchAgent.ts` — fact gathering via agentic tool-use loop (uses AgentOrchestrator)
+- `ReviewerAgent.ts` — 7-layer quality review (guard → dedup → quality → correction)
+- `DuplicateDetector.ts` — deterministic answer dedup (static, pure, no LLM)
+- `MediaService.ts` — media orchestrator (paid gen + delegates to sub-services)
+- `ImageSearchService.ts` — free image cascade (Wikipedia → Wikimedia → Openverse → DDG)
+- `YouTubeService.ts` — YouTube search via Piped/Invidious proxies
+- `MockGeneratorService.ts` — offline mock quiz generator
+- `tools/` — agent tool implementations (WikipediaTool, UrlReaderTool, WebSearchTool, etc.)
+- `tools/ToolRegistry.ts` — registry + execute dispatcher for tools
+- `tools/ResultCache.ts` — in-memory TTL cache for tool results
+- `providers/` — LLM abstraction (Gemini, OpenAI, Anthropic, OpenRouter)
+- `providers/ILlmProvider.ts` — interface with generatePack(), generateRaw(), generateWithTools()
+- `providers/BaseProvider.ts` — shared utilities + `extractFirstJSON` / `extractFirstArrayJSON`
+- `types.ts` — all shared types (GeneratedPack, ReviewReport, etc.)
+
 ## Version
-Current: **2.0.0** (2026-02-06)
+Current: **2.2.0** (2026-12)

@@ -8,8 +8,8 @@
 
 **Full-featured multi-format game engine** for hosting local quiz games in the "SIGame" format. 
 
-### 🚀 Major v2.0 Update: .siq Support!
-Now supporting both **manual folder structures** and standard **.siq packages**. Just drag and drop your existing packs and play!
+### 🚀 What's New in v2.2.0: AI Creator Studio & SIQ ↔ Folder Converter!
+Create, edit, and convert quiz packs right in your browser: use **AI Creator Studio** to build packs manually, from an offline demo, or with LLM providers (including local Ollama / LM Studio), and use the **SIQ ↔ Folder Converter** in the Admin Panel or CLI to unpack and repack `.siq` archives.
 
 **Full vibe-coded project** for hosting local quiz games in the "SIGame" format (similar to "What? Where? When?").
 
@@ -93,6 +93,10 @@ Once a package or folder is loaded into the **Admin Panel**, a new glassmorphic 
 * **Export Folder ZIP**: Automatically packages the loaded game into a human-friendly zip archive containing nested directories for each round, theme, and question with all visual and audio media correctly named.
 * **Export .siq Package**: Compiles the current game state and all media assets back into a standard-compliant, binary `.siq` file ready for sharing.
 
+<p align="center">
+  <img src="media/converter_adminView.png" width="75%" alt="Admin Panel with AI Creator Studio and SIQ Converter Export Buttons">
+</p>
+
 ### Method 2: Standalone Command Line CLI
 
 You can perform bidirectional conversions locally on your PC via the command line.
@@ -106,6 +110,36 @@ npm run siq:to-folder -- <input.siq> <output_directory>
 ```bash
 npm run siq:to-siq -- <input_directory> <output.siq>
 ```
+
+Keep `.round-type.txt` and `answerOptions.json` when editing converted folders. They store final round metadata and answer choices. Keep the original `.siq` as a backup because folders represent only fields supported by this engine.
+
+## 🤖 AI Creator Studio
+
+Open **AI Creator Studio** in the admin panel and choose **Открыть демопак** to try six questions and three final themes offline. The studio controls are in Russian. The pack language selector changes the language of the questions.
+
+<p align="center">
+  <img src="media/creatorStudio_start.png" width="48%" alt="AI Creator Studio Welcome Screen">
+  <img src="media/creatorStudio_editor.png" width="48%" alt="AI Creator Studio Pack Editor">
+</p>
+
+1. Open a card, edit the text or attach a file. Choose **Сохранить** to apply changes or **Отмена** to discard them.
+2. Check the answers, then choose **Скачать .siq** to save a copy or **Запустить игру** to play.
+3. Choose **Новый** to start a new pack or **Открыть .siq** to edit an existing one. The browser keeps one draft with attachments in IndexedDB. Moving the HTML file, changing browsers or clearing site data can make the draft unavailable. Reattach missing files from older drafts.
+
+<p align="center">
+  <img src="media/creatorStudio_generator.png" width="48%" alt="AI Creator Studio Custom API and Local LLM Generator">
+  <img src="media/creatorStudio_cardEditor.png" width="48%" alt="AI Creator Studio Question Card Editor">
+</p>
+
+### Generating a pack
+
+Click **Генератор** in the editor. Choose a provider, model, topic and pack size. The final round option adds one round with a single question per theme. For a local model, choose **Custom API**, enter an OpenAI-compatible base URL such as `http://localhost:11434/v1` and supply the installed model name. The server must accept browser requests.
+
+Open **Расширенные настройки** to select a mode. **Plan and execute** generates each theme separately. With research enabled, you can review the collected material and edit the plan first. **One shot** requests a complete draft in one call. Research, review and media may require additional calls in either mode.
+
+API integrations are experimental and providers may charge for requests. Research and review start enabled. Check the selected sources before generating a pack. One shot can send file names, sizes, types and up to ten images from the selected folder to the provider. Keys stay in the tab session. Use **Очистить все ключи** to clear them.
+
+An unverified answer needs a manual check. External media links may require internet access during play.
 
 ---
 
@@ -149,7 +183,7 @@ All synchronization between the admin panel and player screen happens automatica
 
 - 🎮 Admin panel for game management
 - 📺 Player screen with real-time synchronization
-- 🎵### Supported formats
+### 🎵 Supported formats
 - **Text**: Classic text questions.
 - **Image**: Visual questions.
 - **Audio**: Music and sound questions (mp3, wav).
@@ -178,7 +212,11 @@ src/
 │   │   └── PeerSyncProvider.ts       # WebRTC P2P (cross-device)
 │   ├── StorageService.ts
 │   ├── FileService.ts
-│   └── SiqService.ts
+│   ├── SiqService.ts
+│   ├── CreatorDraftStore.ts   # IndexedDB draft persistence
+│   ├── CreatorPackCompiler.ts # Compiles Studio drafts into packs
+│   ├── AiGeneratorService.ts  # Facade for AI pack generation
+│   └── ai/                    # Multi-agent generator (providers, tools, review, media)
 ├── ui/              # UI components
 │   ├── BaseUI.ts
 │   ├── AdminUI.ts
@@ -225,7 +263,7 @@ The project uses Webpack to bundle everything into a single HTML file:
 npm run build
 ```
 
-The output will be in `SIGame.html` - a single, self-contained HTML file that can be opened in any browser.
+Open `dist/SIGame.html` in a browser. To verify a release on Windows, run `npm run package` followed by `npm run test:release`. The test extracts the ZIP, opens the studio and TV screen offline, and checks synchronization over HTTP. Use Playwright Chromium or set `$env:PLAYWRIGHT_CHANNEL='chrome'` in PowerShell to use an installed Chrome.
 
 ## Creating Question Packs
 

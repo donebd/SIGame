@@ -21,3 +21,7 @@ test_fullpack_output.txt
 # OS files
 Thumbs.db
 desktop.ini
+
+logs/
+memory/
+

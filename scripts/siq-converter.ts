@@ -1,3 +1,4 @@
+import { optionParts, parseOptions } from '../src/utils/answerOptions';
 import * as fs from 'fs/promises';
 import { existsSync } from 'fs';
 import * as path from 'path';
@@ -94,6 +95,13 @@ async function toFolder(siqPath: string, outputDir: string) {
         const roundName = round['@_name'] || 'Round';
         const isFinal = round['@_type'] === 'final';
         const themes = asArray(round.themes?.theme);
+
+        // Preserve the semantic round type separately from the display name.
+        const roundIndex = uniqueRounds.indexOf(roundName);
+        const safeRoundName = roundName.replace(/[\\/:*?"<>|]/g, '_').trim();
+        const roundDir = path.join(outputDir, `${roundIndex + 1}. ${safeRoundName}`);
+        await fs.mkdir(roundDir, { recursive: true });
+        await fs.writeFile(path.join(roundDir, '.round-type.txt'), isFinal ? 'final\n' : 'regular\n', 'utf8');
 
         for (const theme of themes) {
             const themeName = theme['@_name'] || 'Theme';
@@ -237,6 +245,12 @@ async function toFolder(siqPath: string, outputDir: string) {
                 if (answerText) {
                     await fs.writeFile(path.join(questionDir, 'answer.txt'), answerText, 'utf8');
                 }
+                const group = params.find(p => p['@_name'] === 'answerOptions');
+                if (group?.param) {
+                    const options = asArray(group.param).map(opt =>
+                        `${opt['@_name']}: ${getText(opt) || getText(asArray(opt.item)[0])}`);
+                    await fs.writeFile(path.join(questionDir, 'answerOptions.json'), JSON.stringify(options, null, 2));
+                }
                 if (specialType && specialDesc) {
                     await fs.writeFile(path.join(questionDir, 'special.txt'), `${specialType}\n${specialDesc}`, 'utf8');
                 }
@@ -303,6 +317,7 @@ async function toSiq(inputDir: string, siqPath: string) {
     }
 
     const roundsOrder: string[] = [];
+    const roundTypes = new Map<string, 'regular' | 'final'>();
     const roundsMap = new Map<string, Map<string, Question[]>>();
     const fileStorage: Record<string, Record<string, Buffer>> = {};
 
@@ -320,6 +335,13 @@ async function toSiq(inputDir: string, siqPath: string) {
         const rawRoundName = rDir.name;
         const roundName = rawRoundName.replace(/^\d+\.\s+/, '');
         roundsOrder.push(roundName);
+        try {
+            const typeText = (await fs.readFile(path.join(inputDir, rawRoundName, '.round-type.txt'), 'utf8')).trim().toLowerCase();
+            roundTypes.set(roundName, typeText === 'final' ? 'final' : 'regular');
+        } catch {
+            // Backward-compatible fallback for old folder exports.
+            roundTypes.set(roundName, /(?:^|\s)(?:финал|final)(?:\s|$)/i.test(roundName) ? 'final' : 'regular');
+        }
 
         const themeMap = new Map<string, Question[]>();
         roundsMap.set(roundName, themeMap);
@@ -409,6 +431,8 @@ async function toSiq(inputDir: string, siqPath: string) {
             if (answerAudio) extMap.aaudio = answerAudio.split('.').pop() || 'mp3';
             if (answerVideo) extMap.avideo = answerVideo.split('.').pop() || 'mp4';
 
+            const options = qFiles.includes('answerOptions.json')
+                ? parseOptions(await fs.readFile(path.join(qPath, 'answerOptions.json'), 'utf8')) : undefined;
             const newQuestion: Question = {
                 id: qId,
                 round: roundName,
@@ -416,7 +440,8 @@ async function toSiq(inputDir: string, siqPath: string) {
                 score,
                 question: questionText || undefined,
                 answer: answerText || undefined,
-                type: qType,
+                type: options ? 'select' : qType,
+                answerOptions: options,
                 specialType,
                 specialDescription: specialDescription || undefined,
                 extMap
@@ -437,7 +462,7 @@ async function toSiq(inputDir: string, siqPath: string) {
     xml += `  <rounds>\n`;
 
     for (const roundName of roundsOrder) {
-        const isFinal = roundName.toLowerCase().includes('финал') || roundName.toLowerCase().includes('final');
+        const isFinal = roundTypes.get(roundName) === 'final';
         xml += `    <round name="${escapeXml(roundName)}"${isFinal ? ' type="final"' : ''}>\n`;
         xml += `      <themes>\n`;
 
@@ -545,6 +570,15 @@ async function toSiq(inputDir: string, siqPath: string) {
                     xml += `                </param>\n`;
                 }
 
+                if (q.answerOptions) {
+                    xml += `                <param name="answerType" type="string">select</param>\n`;
+                    xml += `                <param name="answerOptions" type="group">\n`;
+                    q.answerOptions.forEach((option, idx) => {
+                        const [key, label] = optionParts(option, idx);
+                        xml += `                  <param name="${escapeXml(key)}" type="string">${escapeXml(label)}</param>\n`;
+                    });
+                    xml += `                </param>\n`;
+                }
                 xml += `              </params>\n`;
 
                 // Scenario (for v4 compatibility)

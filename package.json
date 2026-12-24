@@ -14,8 +14,9 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:e2e": "playwright test",
-    "siq:to-folder": "ts-node scripts/siq-converter.ts --to-folder",
-    "siq:to-siq": "ts-node scripts/siq-converter.ts --to-siq"
+    "test:release": "node scripts/test-release.cjs",
+    "siq:to-folder": "ts-node --project scripts/tsconfig.json scripts/siq-converter.ts --to-folder",
+    "siq:to-siq": "ts-node --project scripts/tsconfig.json scripts/siq-converter.ts --to-siq"
   },
   "keywords": [
     "quiz",

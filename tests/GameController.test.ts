@@ -26,6 +26,11 @@ describe('GameController', () => {
             awardPoints: jest.fn(),
             setVisibility: jest.fn(),
             getCurrentQuestion: jest.fn(),
+            updateState: jest.fn(),
+            setRounds: jest.fn(),
+            setLoadedFolder: jest.fn(),
+            setPackageName: jest.fn(),
+            setCurrentRoundName: jest.fn(),
         } as unknown as jest.Mocked<GameStateManager>;
 
         mockSyncService = {
@@ -45,6 +50,7 @@ describe('GameController', () => {
 
         mockFileService = {
             getFiles: jest.fn(),
+            setFileStorage: jest.fn(),
         } as unknown as jest.Mocked<FileService>;
 
         mockSiqService = {
@@ -142,5 +148,29 @@ describe('GameController', () => {
         expect(mockFileService.getFiles).toHaveBeenCalledWith('q1');
         expect(mockVideoController.setSource).toHaveBeenCalledWith('blob:url');
         expect(mockStateManager.setVisibility).toHaveBeenCalledWith({ question: false, answer: true });
+    });
+
+    it('replaces stale media and round metadata when loading a new pack', async () => {
+        mockSiqService.parseSiq.mockResolvedValue({
+            questions: [
+                { id: 'new-q', round: 'Round A', category: 'Theme', score: 100, type: 'text', played: false },
+            ],
+            fileStorage: { 'new-q': { text: new File(['q'], 'question.txt') } },
+            roundTypes: { 'Round A': 'regular' },
+        });
+        mockStateManager.getState.mockReturnValue({ currentRoundName: 'Old Round' } as any);
+
+        await controller.loadPack(new File(['pack'], 'new.siq'));
+
+        expect(mockFileService.setFileStorage).toHaveBeenCalledWith({ 'new-q': expect.anything() });
+        expect(mockStateManager.updateState).toHaveBeenCalledWith(expect.objectContaining({
+            roundTypes: { 'Round A': 'regular' },
+            bannedThemes: [],
+            currentQuestionId: null,
+            mode: 'GRID',
+        }));
+        expect(mockStateManager.setRounds).toHaveBeenCalledWith(
+            { 'Round A': expect.any(Array) }, ['Round A']
+        );
     });
 });

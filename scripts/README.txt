@@ -1,7 +1,20 @@
 ============================================================
-  SIGame v2.1.0 — Self-hosted Quiz Engine
+  SIGame v2.2.0 | Self-hosted Quiz Engine
   https://github.com/donebd/SIGame
 ============================================================
+
+CREATING A PACK
+----------------
+  1. Open SIGame.html and click AI Creator Studio.
+  2. Choose Открыть демопак (demo), Создать вручную (manual) or Открыть .siq.
+  3. Edit a card and click Сохранить to apply your changes.
+  4. Click Скачать .siq to save a copy or Запустить игру to play.
+
+  The browser stores one draft. Download a copy before replacing it.
+  The demo and manual editor work offline. Linked media may need internet.
+  To generate a pack, click Генератор and select a provider. API integrations
+  are experimental and may incur charges. Check sources and attachments
+  before sending a request. Verify uncertain answers before playing.
 
 CONTENTS OF THIS ARCHIVE
 --------------------------
