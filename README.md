@@ -8,8 +8,11 @@
 
 **Full-featured multi-format game engine** for hosting local quiz games in the "SIGame" format. 
 
-### 🚀 What's New in v2.3.0: MCP Server, Shared Pack Core & Lossless SIQ Round-Trips!
-SIGame now ships with **`@sigame/pack-core`** and a local stdio **MCP server (`@sigame/mcp-server`)** so AI agents (Codex, Claude Code, Cursor, Antigravity) can create, inspect, edit, validate, and convert `.siq` packs directly using 5 tools (`pack`, `read_pack`, `edit_pack`, `changes`, `media`). This release also brings lossless SIQ v4 round-trip fixes (markers, `auction`, `.avif`/`.opus`, `select` choices) and Creator Studio `mashup` / metadata preservation fixes. See [`docs/MCP_SETUP.md`](docs/MCP_SETUP.md) for quick setup.
+### What's new in v2.3.1
+
+Saving a `.siq` pack now keeps the audio, images, and videos attached to mashup answers. If you use the [MCP server](docs/MCP_SETUP.md), run `npm run mcp:build` after updating the repository and restart the server.
+
+Use **Eco mode (video on TV only)** to turn off the host preview without interrupting playback on the TV.
 
 **Full vibe-coded project** for hosting local quiz games in the "SIGame" format (similar to "What? Where? When?").
 

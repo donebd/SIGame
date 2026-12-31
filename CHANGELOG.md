@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.3.1] - 2026-12-31
+
+### Fixed
+- Saving a `.siq` pack now preserves audio, images, and videos attached to mashup answers, including after copying a round with MCP.
+- Switching the host preview on or off keeps the TV playback position. The video controls and scoreboard stay below the video.
+- Long category names wrap on the TV grid, and mashup covers take up less space on small screens.
+
+### Added
+- Hosts can play video on the TV only and check dropped frames, seeks, and preview timing in **Diagnostics**.
+
 ## [2.3.0] - 2026-12-24
 
 ### Added

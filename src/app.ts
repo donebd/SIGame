@@ -12,12 +12,13 @@ import { SyncService } from './services/SyncService';
 import { FileService } from './services/FileService';
 import { SiqService } from './services/SiqService';
 import { AudioController } from './media/AudioController';
+import { TVVideoPlayer } from './media/TVVideoPlayer';
 import { VideoController } from './media/VideoController';
 import { GameController } from './services/GameController';
 import { AdminUI } from './ui/AdminUI';
 import { FinalRoundView } from './ui/FinalRoundView';
 import { TVScreen } from './ui/TVScreen';
-import { GameState, Question, FileStorage, RoundData, SerializedGameState, BroadcastMessage, GameAction } from './types/index';
+import { GameState, Question, FileStorage, RoundData, SerializedGameState, BroadcastMessage, GameAction, VideoStatus, VideoSyncEvent } from './types/index';
 import { fileToBase64, getSpecialTypeName } from './utils/helpers';
 import { setLanguage, getLanguage, t, updateAllTranslations } from './utils/i18n';
 import { loadDraft, saveDraft } from './services/CreatorDraftStore';
@@ -83,6 +84,7 @@ let videoController: VideoController | null = null;
 
 // Active round data cache for syncing with newly opened/reloaded TV screens
 let currentActiveRoundData: RoundData | null = null;
+let playbackId = Date.now();
 
 // Initialize based on screen type
 if (isGameScreen) {
@@ -97,7 +99,6 @@ if (isGameScreen) {
 function initAdminScreen(): void {
   // Init controllers first
   const audioElement = document.getElementById('master-audio') as HTMLAudioElement;
-  const videoElement = document.getElementById('master-video') as HTMLVideoElement;
   const videoDisplay = document.getElementById('master-video-display') as HTMLVideoElement;
 
   if (audioElement) {
@@ -118,6 +119,7 @@ function initAdminScreen(): void {
   // Subscribe to state changes to update UI
   stateManager.subscribe(() => {
     renderAdminUI();
+    updateVideoPlayButtonText();
   });
 
   // Init Final Round View
@@ -150,10 +152,14 @@ function initAdminScreen(): void {
 
   // Setup sync service
   syncService.onMessage((message) => {
+    if (message.type === 'VIDEO_STATUS') {
+      receiveVideoStatus(message);
+      return;
+    }
     if (message && message.type === 'REQUEST_SYNC') {
       syncService.syncState(stateManager.getState());
-      if (currentActiveRoundData) {
-        syncService.sendRoundData(currentActiveRoundData);
+      if (currentActiveRoundData && stateManager.getState().currentQuestionId === currentActiveRoundData.questionId) {
+        syncService.sendRoundData({ ...currentActiveRoundData, resumeAt: videoController?.getCurrentTime() });
       }
     }
 
@@ -228,7 +234,11 @@ function initAdminScreen(): void {
  * Initialize TV Screen
  */
 function initTVScreen(): void {
-  tvScreen = new TVScreen();
+  const tvVideo = document.getElementById('tv-video-player') as HTMLVideoElement;
+  tvScreen = new TVScreen(new TVVideoPlayer(tvVideo, report => {
+    updateTVVideoProgressUI(report.currentTime, report.duration);
+    syncService.reportVideo(report);
+  }));
   tvScreen.show();
 
   const adminUIElement = document.getElementById('admin-ui');
@@ -236,13 +246,7 @@ function initTVScreen(): void {
     adminUIElement.style.display = 'none';
   }
 
-  // Initialize TV video
-  const tvVideo = document.getElementById('tv-video-player') as HTMLVideoElement;
   if (tvVideo) {
-    tvVideo.ontimeupdate = () => {
-      updateTVVideoProgressUI(tvVideo.currentTime, tvVideo.duration || 0);
-    };
-
     window.addEventListener('message', (event) => {
       const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
       if (!ytIframe || ytIframe.classList.contains('hidden') || event.source !== ytIframe.contentWindow) return;
@@ -737,154 +741,92 @@ function setupAudioControls(): void {
  * Setup video controls
  */
 function setupVideoControls(): void {
-  const videoPlayBtn = document.getElementById('video-play-btn-small');
-  if (videoPlayBtn && videoController) {
-    videoPlayBtn.addEventListener('click', () => {
-      gameController.dispatch({ type: 'TOGGLE_VIDEO' });
+  const controller = videoController;
+  if (!controller) return;
+  const seekBar = document.getElementById('video-seek-bar') as HTMLInputElement;
+  const eco = document.getElementById('video-eco') as HTMLInputElement;
+  const warning = document.getElementById('video-warning')!;
+  const stats = document.getElementById('video-stats')!;
+  const mode = document.getElementById('video-mode')!;
+  const current = document.getElementById('video-time-current')!;
+  const total = document.getElementById('video-time-total')!;
+
+  eco.addEventListener('change', () => {
+    controller.setEconomy(eco.checked);
+    if (!eco.checked) warning.textContent = '';
+  });
+  setInterval(() => {
+    if (controller.usesYouTube()) return;
+    if (controller.isPlaying() && !controller.hasTV() && !warning.textContent) {
+      warning.textContent = t('video_no_tv');
+    }
+  }, 2000);
+
+  const send = (event: VideoSyncEvent['event']) => syncService.syncVideo({
+    event, currentTime: controller.getCurrentTime(), duration: controller.getDuration(),
+    isPlaying: controller.isPlaying(), playbackRate: 1, volume: controller.getVolume(),
+  });
+
+  controller.setOnTimeUpdate((time, duration) => {
+    mode.classList.toggle('hidden', controller.usesYouTube());
+    if (!duration && !time) {
+      warning.textContent = stats.textContent = '';
       updateVideoPlayButtonText();
-    });
-  }
-
-  const videoSeekBar = document.getElementById('video-seek-bar') as HTMLInputElement;
-  if (videoSeekBar && videoController) {
-    videoSeekBar.addEventListener('input', (e) => {
-      videoController!.seek(parseFloat((e.target as HTMLInputElement).value));
-      syncService.syncVideo({
-        event: 'seek',
-        currentTime: videoController!.getCurrentTime(),
-        isPlaying: videoController!.isPlaying(),
-        playbackRate: 1,
-        volume: videoController!.getVolume(),
-        duration: videoController!.getDuration(),
-      });
-    });
-
-    if (videoController) {
-      videoController.setOnTimeUpdate((currentTime, duration) => {
-        videoSeekBar.max = (duration || 100).toString();
-        videoSeekBar.value = currentTime.toString();
-        const currentEl = document.getElementById('video-time-current');
-        const totalEl = document.getElementById('video-time-total');
-        if (currentEl) currentEl.textContent = videoController!.getFormattedCurrentTime();
-        if (totalEl) totalEl.textContent = videoController!.getFormattedDuration();
-        syncService.syncVideo({
-          event: 'timeupdate',
-          currentTime,
-          duration,
-          isPlaying: videoController!.isPlaying(),
-          playbackRate: 1,
-          volume: videoController!.getVolume(),
-        });
-      });
-
-      videoController.setOnPlay(() => {
-        if (!stateManager.getState().isVideoPlaying) {
-          stateManager.setVideoPlaying(true);
-          syncService.sendMediaAction('play');
-          syncService.syncState(stateManager.getState());
-        }
-        syncService.syncVideo({
-          event: 'play',
-          currentTime: videoController!.getCurrentTime(),
-          duration: videoController!.getDuration(),
-          isPlaying: true,
-          playbackRate: 1,
-          volume: videoController!.getVolume(),
-        });
-        updateVideoPlayButtonText();
-      });
-
-      videoController.setOnPause(() => {
-        if (stateManager.getState().isVideoPlaying) {
-          stateManager.setVideoPlaying(false);
-          syncService.sendMediaAction('pause');
-          syncService.syncState(stateManager.getState());
-        }
-        syncService.syncVideo({
-          event: 'pause',
-          currentTime: videoController!.getCurrentTime(),
-          duration: videoController!.getDuration(),
-          isPlaying: false,
-          playbackRate: 1,
-          volume: videoController!.getVolume(),
-        });
-        updateVideoPlayButtonText();
-      });
-
-      videoController.setOnSeek((currentTime, isPlaying) => {
-        syncService.syncVideo({
-          event: 'seek',
-          currentTime,
-          duration: videoController!.getDuration(),
-          isPlaying,
-          playbackRate: 1,
-          volume: videoController!.getVolume(),
-        });
-      });
     }
-  }
-
-  // Video seek buttons
-  document.getElementById('video-seek-back-30')?.addEventListener('click', () => {
-    if (videoController) {
-      videoController.seekRelative(-30);
-      syncService.syncVideo({
-        event: 'seek',
-        currentTime: videoController.getCurrentTime(),
-        isPlaying: videoController.isPlaying(),
-        playbackRate: 1,
-        volume: videoController.getVolume(),
-        duration: videoController.getDuration(),
-      });
-    }
+    seekBar.max = String(duration || 100);
+    seekBar.value = String(time);
+    current.textContent = formatTime(time);
+    total.textContent = formatTime(duration);
+    if (controller.usesYouTube() && duration) send('timeupdate');
   });
 
-  document.getElementById('video-seek-back-10')?.addEventListener('click', () => {
-    if (videoController) {
-      videoController.seekRelative(-10);
-      syncService.syncVideo({
-        event: 'seek',
-        currentTime: videoController.getCurrentTime(),
-        isPlaying: videoController.isPlaying(),
-        playbackRate: 1,
-        volume: videoController.getVolume(),
-        duration: videoController.getDuration(),
-      });
+  const setPlaying = (playing: boolean) => {
+    if (stateManager.getState().isVideoPlaying !== playing) {
+      stateManager.setVideoPlaying(playing);
+      syncService.syncState(stateManager.getState());
     }
-  });
+    updateVideoPlayButtonText();
+  };
+  controller.setOnEnded(() => setPlaying(false));
+  controller.setOnPlay(() => { setPlaying(true); send('play'); });
+  controller.setOnPause(() => { setPlaying(false); send('pause'); });
+  controller.setOnSeek(() => send('seek'));
 
-  // Fullscreen toggle via SyncService
+  document.getElementById('video-play-btn-small')?.addEventListener('click', () => {
+    gameController.dispatch({ type: 'TOGGLE_VIDEO' });
+    updateVideoPlayButtonText();
+  });
   document.getElementById('admin-video-fullscreen-btn')?.addEventListener('click', () => {
     syncService.sendToggleFullscreen();
   });
-
-  document.getElementById('video-seek-forward-10')?.addEventListener('click', () => {
-    if (videoController) {
-      videoController.seekRelative(10);
-      syncService.syncVideo({
-        event: 'seek',
-        currentTime: videoController.getCurrentTime(),
-        isPlaying: videoController.isPlaying(),
-        playbackRate: 1,
-        volume: videoController.getVolume(),
-        duration: videoController.getDuration(),
-      });
-    }
+  seekBar.addEventListener('input', () => {
+    controller.seek(Number(seekBar.value));
+    send('seek');
   });
+  for (const seconds of [-30, -10, 10, 30]) {
+    const id = 'video-seek-' + (seconds < 0 ? 'back-' : 'forward-') + Math.abs(seconds);
+    document.getElementById(id)?.addEventListener('click', () => {
+      controller.seekRelative(seconds);
+      send('seek');
+    });
+  }
+}
 
-  document.getElementById('video-seek-forward-30')?.addEventListener('click', () => {
-    if (videoController) {
-      videoController.seekRelative(30);
-      syncService.syncVideo({
-        event: 'seek',
-        currentTime: videoController.getCurrentTime(),
-        isPlaying: videoController.isPlaying(),
-        playbackRate: 1,
-        volume: videoController.getVolume(),
-        duration: videoController.getDuration(),
-      });
-    }
-  });
+function receiveVideoStatus(report: VideoStatus): void {
+  const state = stateManager.getState();
+  const round = currentActiveRoundData;
+  if (!videoController || !round || state.mode !== 'QUESTION' || state.currentQuestionId !== round.questionId ||
+      round.playbackId !== report.playbackId || report.answer !== !!(state.visible.answer && (round.answerVideo || round.videoFiles?.answerVideo))) return;
+
+  videoController.followTV(report);
+  const preview = document.getElementById('master-video-display') as HTMLVideoElement;
+  const drift = preview.hasAttribute('src') ? (preview.currentTime - report.currentTime).toFixed(2) + ' s' : 'off';
+  const ru = getLanguage() === 'ru';
+  document.getElementById('video-stats')!.textContent = ru
+    ? `ТВ · пропуски ${report.dropped}/${report.frames} · перемотки ${report.seeks} · Δ ${drift}`
+    : `TV · dropped ${report.dropped}/${report.frames} · seeks ${report.seeks} · Δ ${drift}`;
+  document.getElementById('video-warning')!.textContent =
+    ['ready', 'waiting'].includes(report.status) ? '' : t('video_' + report.status);
 }
 
 /**
@@ -936,6 +878,7 @@ function setupQuestionControls(): void {
 
     // Switch to question view (hide answer)
     gameController.dispatch({ type: 'REVEAL_MEDIA', payload: 'question' });
+    if (question.answerVideoUrl) adminUI?.updateQuestionPanel(question, false);
   });
 
   // Show answer button
@@ -1486,6 +1429,9 @@ async function selectQuestion(questionId: string): Promise<void> {
   const question = stateManager.findQuestion(questionId);
   if (!question) return;
 
+  currentActiveRoundData = null;
+  videoController?.pause();
+  stateManager.setVideoPlaying(false);
   // Reset visibility when selecting new question
   // Auto-show question for audio and text types
   const shouldShowQuestion = question.type === 'audio' || question.type === 'text' || question.type === 'video' || question.type === 'select' || question.type === 'image';
@@ -1631,13 +1577,14 @@ async function selectQuestion(questionId: string): Promise<void> {
     }
   }
 
-  // Update UI
-  if (adminUI) {
-    adminUI.updateQuestionPanel(question, stateManager.getState().visible?.answer ?? false);
-  }
+  await sendQuestionMedia(question);
+}
 
-  // Send to TV
+/** Use the same transport for regular and special questions. */
+async function sendQuestionMedia(question: Question): Promise<void> {
+  const questionId = question.id;
   const roundData: RoundData = {
+    questionId, playbackId: ++playbackId,
     type: question.type,
     category: question.category,
     score: question.score,
@@ -1673,16 +1620,17 @@ async function selectQuestion(questionId: string): Promise<void> {
     if (question.type === 'audio' && files.audio) {
       roundData.audio = await fileToBase64(files.audio);
     }
-    if (question.type === 'video' && files.video) {
-      roundData.video = await fileToBase64(files.video);
+    if (files.video || files.questionVideo || files.answerVideo) {
+      roundData.videoFiles = {
+        video: question.type === 'video' ? files.video || files.questionVideo : undefined,
+        questionVideo: question.type !== 'video' ? files.questionVideo : undefined,
+        answerVideo: files.answerVideo,
+      };
     }
 
     // Question media (for all types)
     if (files.questionImage) {
       roundData.questionImage = await fileToBase64(files.questionImage);
-    }
-    if (files.questionVideo) {
-      roundData.questionVideo = await fileToBase64(files.questionVideo);
     }
     if (files.questionAudio) {
       roundData.questionAudio = await fileToBase64(files.questionAudio);
@@ -1692,14 +1640,14 @@ async function selectQuestion(questionId: string): Promise<void> {
     if (files.answerImage) {
       roundData.answerImage = await fileToBase64(files.answerImage);
     }
-    if (files.answerVideo) {
-      roundData.answerVideo = await fileToBase64(files.answerVideo);
-    }
     if (files.answerAudio) {
       roundData.answerAudio = await fileToBase64(files.answerAudio);
     }
   }
 
+  const state = stateManager.getState();
+  if (playbackId !== roundData.playbackId || state.currentQuestionId !== questionId || state.mode !== 'QUESTION') return;
+  adminUI?.updateQuestionPanel(question, state.visible.answer);
   currentActiveRoundData = roundData;
   syncService.sendRoundData(roundData);
   syncService.syncState(stateManager.getState());
@@ -1764,80 +1712,7 @@ async function openSpecialQuestion(questionId: string): Promise<void> {
     }
   }
 
-  // Update UI
-  if (adminUI) {
-    adminUI.updateQuestionPanel(question, stateManager.getState().visible?.answer ?? false);
-  }
-
-  // Send to TV
-  const roundData: RoundData = {
-    type: question.type,
-    category: question.category,
-    score: question.score,
-    question: question.question,
-    answer: question.answer,
-    answerOptions: question.answerOptions,
-  };
-
-  // Preserve URL-backed media for special-question TV sync and reload.
-  if (question.questionImageUrl) roundData.questionImage = question.questionImageUrl;
-  if (question.questionVideoUrl) roundData.questionVideo = question.questionVideoUrl;
-  if (question.questionAudioUrl) roundData.questionAudio = question.questionAudioUrl;
-  if (question.answerImageUrl) roundData.answerImage = question.answerImageUrl;
-  if (question.answerVideoUrl) roundData.answerVideo = question.answerVideoUrl;
-  if (question.answerAudioUrl) roundData.answerAudio = question.answerAudioUrl;
-  if (question.audioUrl) roundData.audio = question.audioUrl;
-  if (question.videoUrl) roundData.video = question.videoUrl;
-
-  const files = fileService.getFiles(questionId);
-  if (files) {
-    // Mashup media
-    if (question.type === 'mashup') {
-      if (files.music && files.text) {
-        roundData.music = await fileToBase64(files.music);
-        roundData.text = await fileToBase64(files.text);
-      }
-      if (files.audio) {
-        roundData.audio = await fileToBase64(files.audio);
-      }
-    }
-
-    // Original question media
-    if (question.type === 'audio' && files.audio) {
-      roundData.audio = await fileToBase64(files.audio);
-    }
-    if (question.type === 'video' && files.video) {
-      roundData.video = await fileToBase64(files.video);
-    }
-
-    // Question media (for all types)
-    if (files.questionImage) {
-      roundData.questionImage = await fileToBase64(files.questionImage);
-    }
-    if (files.questionVideo) {
-      roundData.questionVideo = await fileToBase64(files.questionVideo);
-    }
-    if (files.questionAudio) {
-      roundData.questionAudio = await fileToBase64(files.questionAudio);
-    }
-
-    // Answer media (for all types)
-    if (files.answerImage) {
-      roundData.answerImage = await fileToBase64(files.answerImage);
-    }
-    if (files.answerVideo) {
-      roundData.answerVideo = await fileToBase64(files.answerVideo);
-    }
-    if (files.answerAudio) {
-      roundData.answerAudio = await fileToBase64(files.answerAudio);
-    }
-  }
-
-  currentActiveRoundData = roundData;
-  syncService.sendRoundData(roundData);
-  syncService.syncState(stateManager.getState());
-  storageService.saveGameState(stateManager.getState());
-  renderAdminUI();
+  await sendQuestionMedia(question);
 }
 
 /**
@@ -1864,50 +1739,7 @@ function handleTVMessage(message: BroadcastMessage): void {
     case 'LOAD_ROUND_DATA':
       // Store round data in window for TV screen access
       if (message.data && typeof message.data === 'object') {
-        const roundData = message.data as unknown as Record<string, unknown>;
-        (window as Window & { roundData?: Record<string, unknown> }).roundData = roundData;
-        tvScreen.setRoundData(roundData);
-
-        // Initialize video if needed
-        if (roundData.type === 'video' && roundData.video && typeof roundData.video === 'string') {
-          setTimeout(() => {
-            const tvVideo = document.getElementById('tv-video-player') as HTMLVideoElement;
-            if (tvVideo) {
-              // Convert base64 to blob URL if needed
-              let videoSrc = roundData.video as string;
-              if (videoSrc.startsWith('data:video')) {
-                // Already a data URL, use directly
-                tvVideo.src = videoSrc;
-              } else if (videoSrc.startsWith('data:')) {
-                tvVideo.src = videoSrc;
-              } else {
-                // Assume it's a blob URL or regular URL
-                tvVideo.src = videoSrc;
-              }
-
-              tvVideo.ontimeupdate = () => {
-                const current = document.getElementById('tv-video-current');
-                const total = document.getElementById('tv-video-total');
-                const seekBar = document.getElementById('tv-video-seek-bar') as HTMLInputElement;
-                if (current) current.textContent = formatTime(tvVideo.currentTime);
-                if (total) total.textContent = formatTime(tvVideo.duration || 0);
-                if (seekBar && tvVideo.duration) {
-                  seekBar.max = tvVideo.duration.toString();
-                  seekBar.value = tvVideo.currentTime.toString();
-                }
-              };
-
-              tvVideo.onloadedmetadata = () => {
-                const total = document.getElementById('tv-video-total');
-                const seekBar = document.getElementById('tv-video-seek-bar') as HTMLInputElement;
-                if (total) total.textContent = formatTime(tvVideo.duration || 0);
-                if (seekBar && tvVideo.duration) {
-                  seekBar.max = tvVideo.duration.toString();
-                }
-              };
-            }
-          }, 100);
-        }
+        tvScreen.setRoundData(message.data);
         // Re-render if we have state
         const currentState = (window as Window & { currentGameState?: GameState }).currentGameState;
         if (currentState) {
@@ -2050,7 +1882,7 @@ function handleTVMessage(message: BroadcastMessage): void {
       break;
 
     case 'VIDEO_SYNC':
-      handleVideoSyncOnTV(message as BroadcastMessage & { currentTime?: number; paused?: boolean; playbackRate?: number });
+      handleVideoSyncOnTV(message);
       break;
 
     case 'TOGGLE_SNOW':
@@ -2079,16 +1911,11 @@ function updateTVVideoProgressUI(currentTime: number, duration: number): void {
 /**
  * Handle video sync on TV
  */
-function handleVideoSyncOnTV(data: any): void {
-  if (typeof data.duration === 'number' && data.duration > 0) {
-    tvYtDuration = data.duration;
-  }
-  if (typeof data.currentTime === 'number') {
-    updateTVVideoProgressUI(data.currentTime, data.duration || tvYtDuration);
-  }
-
+function handleVideoSyncOnTV(data: VideoSyncEvent): void {
   const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
   if (ytIframe && !ytIframe.classList.contains('hidden')) {
+    if (data.duration > 0) tvYtDuration = data.duration;
+    updateTVVideoProgressUI(data.currentTime, data.duration || tvYtDuration);
     const sendYt = (func: string, args: any[] = []) => {
       ytIframe.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', '*');
       ytIframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
@@ -2140,55 +1967,8 @@ function handleVideoSyncOnTV(data: any): void {
   const tvVideo = document.getElementById('tv-video-player') as HTMLVideoElement;
   if (!tvVideo) return;
 
-  tvVideo.muted = false;
-  tvVideo.volume = data.volume || 1;
-
-  switch (data.event) {
-    case 'play':
-      tvVideo.currentTime = data.currentTime || 0;
-      tvVideo
-        .play()
-        .then(() => {
-          if (data.playbackRate) tvVideo.playbackRate = data.playbackRate;
-        })
-        .catch((error) => {
-          console.error('TV: Ошибка воспроизведения видео:', error);
-        });
-      break;
-
-    case 'pause':
-      tvVideo.currentTime = data.currentTime || tvVideo.currentTime;
-      tvVideo.pause();
-      break;
-
-    case 'timeupdate':
-      if (Math.abs(tvVideo.currentTime - data.currentTime) > 0.5) {
-        tvVideo.currentTime = data.currentTime;
-      }
-      break;
-
-    case 'seek':
-      tvVideo.currentTime = data.currentTime;
-      if (data.isPlaying) tvVideo.play();
-      else tvVideo.pause();
-      break;
-
-    case 'loaded':
-      if (data.currentTime) tvVideo.currentTime = data.currentTime;
-      break;
-
-    case 'ratechange':
-      tvVideo.playbackRate = data.playbackRate || 1;
-      break;
-
-    case 'volume':
-      tvVideo.volume = data.volume;
-      break;
-
-    case 'ended':
-      tvVideo.pause();
-      tvVideo.currentTime = 0;
-      break;
+  if (data.event === 'seek' && tvVideo.hasAttribute('src')) {
+    tvVideo.currentTime = data.currentTime;
   }
 }
 
@@ -2213,7 +1993,7 @@ function initTVAnimations(): void {
   if (snowEnabled) {
     createSnowflakes();
     setInterval(() => {
-      if (snowEnabled) {
+      if (document.getElementById('snow-overlay')?.childElementCount && !document.body.classList.contains('tv-playing')) {
         createSnowflakes();
       }
     }, 2000);

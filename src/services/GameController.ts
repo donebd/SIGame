@@ -133,13 +133,7 @@ export class GameController {
         const isPlaying = this.videoController.toggle();
         this.stateManager.setVideoPlaying(isPlaying);
 
-        // IMPORTANT: We must explicitly tell SyncService to toggle media on clients
-        if (isPlaying) {
-            this.syncService.sendMediaAction('play'); // You might need to implement this in SyncService if not existing
-        } else {
-            this.syncService.sendMediaAction('pause');
-        }
-
+        // The TV applies play/pause once from state, including commands from mobile.
         this.syncService.syncState(this.stateManager.getState());
         this.storageService.saveGameState(this.stateManager.getState());
     }
@@ -180,6 +174,11 @@ export class GameController {
         } else if (type === 'text') {
             this.stateManager.setVisibility({ text: true });
         } else if (type === 'question') {
+            if (this.stateManager.getState().visible.answer && question.answerVideoUrl && this.videoController) {
+                this.videoController.pause();
+                this.stateManager.setVideoPlaying(false);
+                this.videoController.setSource(question.type === 'video' ? question.videoUrl || '' : '');
+            }
             this.stateManager.setVisibility({ question: true, answer: false });
         }
 
@@ -191,6 +190,7 @@ export class GameController {
 
     private handleShowAnswer(): void {
         const question = this.stateManager.getCurrentQuestion();
+        const alreadyVisible = this.stateManager.getState().visible?.answer;
         const visibilityUpdates: Partial<VisibilityState> = { question: false, answer: true };
 
         if (question && question.type === 'mashup') {
@@ -204,14 +204,14 @@ export class GameController {
 
         // Handle video transitions: only pause and switch if there is a specific answer video.
         // If there's no answer video (e.g. video question with text answer), let the current video keep playing.
-        if (currentQ && this.videoController) {
+        if (!alreadyVisible && currentQ && this.videoController) {
             const files = this.fileService.getFiles(currentQ.id);
-            if (files && files.answerVideo) {
+            const answerVideoUrl = currentQ.answerVideoUrl || (files?.answerVideo && URL.createObjectURL(files.answerVideo));
+            if (answerVideoUrl) {
                 if (this.videoController.isPlaying()) {
                     this.videoController.pause();
                     this.stateManager.setVideoPlaying(false);
                 }
-                const answerVideoUrl = URL.createObjectURL(files.answerVideo);
                 this.videoController.setSource(answerVideoUrl);
             }
         }

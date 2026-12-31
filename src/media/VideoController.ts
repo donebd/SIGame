@@ -4,7 +4,7 @@
  */
 
 import { formatTime } from '@utils/helpers';
-import { VideoSyncState } from '../types/index';
+import { VideoStatus, VideoSyncState } from '../types/index';
 
 export class VideoController {
   private video: HTMLVideoElement;
@@ -16,6 +16,11 @@ export class VideoController {
   private ytTimer: ReturnType<typeof setInterval> | null = null;
   private lastSeekTimestamp = 0;
   private volume: number = 1;
+  private source = '';
+  private economy = false;
+  private tvDuration = 0;
+  private lastReport = -Infinity;
+  private lastCorrection = -Infinity;
   private syncState: VideoSyncState;
   private onTimeUpdate?: (currentTime: number, duration: number) => void;
   private onPlay?: () => void;
@@ -75,30 +80,17 @@ export class VideoController {
    * Setup event listeners
    */
   private setupEventListeners(): void {
-    this.video.ontimeupdate = () => {
-      if (this.isYouTube) return;
-      if (this.onTimeUpdate && this.video.duration) {
-        this.onTimeUpdate(this.video.currentTime, this.video.duration);
-      }
+    this.video.ontimeupdate = this.video.onloadedmetadata = () => {
+      if (this.isYouTube || this.economy || this.hasTV() || !this.video.duration) return;
       this.syncState.admin.currentTime = this.video.currentTime;
-    };
-
-    this.video.onplay = () => {
-      if (this.isYouTube) return;
-      this.syncState.admin.isPlaying = true;
-      if (this.onPlay) this.onPlay();
-    };
-
-    this.video.onpause = () => {
-      if (this.isYouTube) return;
-      this.syncState.admin.isPlaying = false;
-      if (this.onPause) this.onPause();
+      this.onTimeUpdate?.(this.video.currentTime, this.video.duration);
     };
 
     this.video.onended = () => {
-      if (this.isYouTube) return;
-      this.syncState.admin.isPlaying = false;
-      if (this.onEnded) this.onEnded();
+      if (!this.isYouTube && !this.economy && !this.hasTV() && this.video.ended) {
+        this.syncState.admin.isPlaying = false;
+        this.onEnded?.();
+      }
     };
 
     this.video.onratechange = () => {
@@ -158,20 +150,22 @@ export class VideoController {
    */
   setSource(src: string): void {
     this.stopYtTimer();
+    this.source = src;
+    this.lastReport = this.lastCorrection = -Infinity;
+    this.tvDuration = 0;
+    this.video.pause();
+    this.video.playbackRate = 1;
     this.ytPlaying = false;
     this.ytCurrentTime = 0;
     this.ytDuration = 0;
     this.syncState.admin.isPlaying = false;
     this.syncState.admin.currentTime = 0;
-    if (this.onTimeUpdate) {
-      this.onTimeUpdate(0, 0);
-    }
-
     const ytId = this.extractYouTubeId(src);
+    this.isYouTube = !!ytId;
+    this.onTimeUpdate?.(0, 0);
     if (ytId) {
-      this.isYouTube = true;
-      this.video.pause();
       this.video.removeAttribute('src');
+      this.video.load();
       this.video.style.display = 'none';
 
       // Parse optional start time from URL
@@ -221,13 +215,11 @@ export class VideoController {
       this.ytIframe.style.display = 'block';
       this.startYtTimer();
     } else {
-      this.isYouTube = false;
       if (this.ytIframe) {
         this.ytIframe.style.display = 'none';
         this.ytIframe.src = '';
       }
-      this.video.style.display = '';
-      this.video.src = src;
+      this.updatePreview();
     }
   }
 
@@ -244,10 +236,13 @@ export class VideoController {
       return;
     }
 
+    if (this.getDuration() && this.getCurrentTime() >= this.getDuration()) this.seek(0);
+    this.syncState.admin.isPlaying = true;
+    if (this.economy || !this.source) return;
     try {
       await this.video.play();
     } catch (error) {
-      console.error('Ошибка воспроизведения видео:', error);
+      if ((error as Error).name !== 'AbortError') console.warn('Video preview:', error);
     }
   }
 
@@ -263,30 +258,18 @@ export class VideoController {
       return;
     }
 
+    this.syncState.admin.isPlaying = false;
     this.video.pause();
+    this.video.playbackRate = 1;
   }
 
   /**
    * Toggle play/pause
    */
   toggle(): boolean {
-    if (this.isYouTube) {
-      if (!this.ytPlaying) {
-        this.play();
-        return true;
-      } else {
-        this.pause();
-        return false;
-      }
-    }
-
-    if (this.video.paused) {
-      this.play();
-      return true;
-    } else {
-      this.pause();
-      return false;
-    }
+    if (this.isPlaying()) this.pause();
+    else void this.play();
+    return this.isPlaying();
   }
 
   /**
@@ -304,19 +287,18 @@ export class VideoController {
       return;
     }
 
-    this.video.currentTime = time;
+    const position = Math.min(Math.max(0, time), this.getDuration() || Infinity);
+    this.syncState.admin.currentTime = position;
+    this.lastCorrection = performance.now();
+    if (!this.economy) this.video.currentTime = position;
+    this.onTimeUpdate?.(position, this.getDuration());
   }
 
   /**
    * Seek relative to current time
    */
   seekRelative(seconds: number): void {
-    if (this.isYouTube) {
-      this.seek(this.ytCurrentTime + seconds);
-      return;
-    }
-
-    this.video.currentTime += seconds;
+    this.seek(this.getCurrentTime() + seconds);
   }
 
   /**
@@ -351,21 +333,21 @@ export class VideoController {
    * Get current time
    */
   getCurrentTime(): number {
-    return this.isYouTube ? this.ytCurrentTime : this.video.currentTime;
+    return this.isYouTube ? this.ytCurrentTime : this.syncState.admin.currentTime;
   }
 
   /**
    * Get duration
    */
   getDuration(): number {
-    return this.isYouTube ? this.ytDuration : (this.video.duration || 0);
+    return this.isYouTube ? this.ytDuration : (this.tvDuration || this.video.duration || 0);
   }
 
   /**
    * Check if playing
    */
   isPlaying(): boolean {
-    return this.isYouTube ? this.ytPlaying : !this.video.paused;
+    return this.isYouTube ? this.ytPlaying : this.syncState.admin.isPlaying;
   }
 
   /**
@@ -375,60 +357,66 @@ export class VideoController {
     return { ...this.syncState };
   }
 
-  /**
-   * Sync from TV (for TV screen)
-   */
-  syncFromAdmin(data: {
-    event: string;
-    currentTime: number;
-    isPlaying: boolean;
-    playbackRate: number;
-    volume: number;
-  }): void {
-    this.video.muted = false;
-    this.video.volume = data.volume || 1;
+  usesYouTube(): boolean {
+    return this.isYouTube;
+  }
 
-    switch (data.event) {
-      case 'play':
-        this.video.currentTime = data.currentTime || 0;
-        this.play().then(() => {
-          if (data.playbackRate) this.video.playbackRate = data.playbackRate;
-        });
-        break;
+  hasTV(): boolean {
+    return performance.now() - this.lastReport < 3500;
+  }
 
-      case 'pause':
-        this.video.currentTime = data.currentTime || this.video.currentTime;
-        this.pause();
-        break;
+  setEconomy(enabled: boolean): void {
+    if (this.economy === enabled) return;
+    this.economy = enabled;
+    if (!this.isYouTube) this.updatePreview();
+  }
 
-      case 'timeupdate':
-        if (Math.abs(this.video.currentTime - data.currentTime) > 0.5) {
-          this.video.currentTime = data.currentTime;
-        }
-        break;
+  private updatePreview(): void {
+    this.video.style.display = this.economy ? 'none' : '';
+    if (this.economy || !this.source) {
+      this.video.pause();
+      this.video.removeAttribute('src');
+      this.video.load();
+      return;
+    }
 
-      case 'seek':
-        this.video.currentTime = data.currentTime;
-        if (data.isPlaying) this.play();
-        else this.pause();
-        break;
+    this.video.src = this.source;
+    if (this.getCurrentTime() > 0) this.video.currentTime = this.getCurrentTime();
+    if (this.isPlaying()) void this.play();
+  }
 
-      case 'loaded':
-        if (data.currentTime) this.video.currentTime = data.currentTime;
-        break;
+  // Only the silent preview follows the TV clock. Never seek the audible player for drift.
+  followTV(report: VideoStatus): void {
+    if (this.isYouTube) return;
+    const now = performance.now();
+    this.lastReport = now;
+    this.tvDuration = report.duration;
+    this.syncState.tv = { currentTime: report.currentTime, isPlaying: !report.paused, playbackRate: 1 };
+    this.syncState.admin.currentTime = report.currentTime;
+    this.onTimeUpdate?.(report.currentTime, report.duration);
 
-      case 'ratechange':
-        this.video.playbackRate = data.playbackRate || 1;
-        break;
-
-      case 'volume':
-        this.video.volume = data.volume;
-        break;
-
-      case 'ended':
-        this.pause();
-        this.video.currentTime = 0;
-        break;
+    if (report.ended || report.status === 'error' || report.status === 'blocked') {
+      this.pause();
+      this.onEnded?.();
+      return;
+    }
+    if (this.economy || this.video.seeking || this.video.readyState < 2) return;
+    const drift = report.currentTime - this.video.currentTime;
+    const distance = Math.abs(drift);
+    const playing = this.isPlaying() && !report.paused;
+    if (playing && this.video.paused && !this.video.ended) void this.play();
+    if (report.status !== 'ready') {
+      this.video.playbackRate = 1;
+      return;
+    }
+    if (!playing || distance > 1.5) {
+      this.video.playbackRate = 1;
+      if (distance > 0.1 && (!playing || now - this.lastCorrection >= 3000)) {
+        this.video.currentTime = report.currentTime;
+        this.lastCorrection = now;
+      }
+    } else {
+      this.video.playbackRate = distance > 0.3 ? 1 + Math.sign(drift) * 0.04 : 1;
     }
   }
 

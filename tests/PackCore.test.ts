@@ -102,6 +102,25 @@ const RICH_SIQ_XML = `<?xml version="1.0" encoding="utf-8"?>
 </package>`;
 
 describe('@sigame/pack-core lossless codecs', () => {
+  test('preserves separate mashup clips and answer audio when saving SIQ', async () => {
+    const engine = new PackEditorEngine();
+    const pack = createPresetPack({ preset: 'warmup_demo', language: 'ru' });
+    const question = pack.rounds[0].themes[0].questions[0];
+    question.type = 'mashup';
+    const { packId } = engine.openSession(pack);
+    const clip = new Uint8Array([0x49, 0x44, 0x33, 0x01]);
+    const full = new Uint8Array([...clip, 0x02]);
+    engine.attachAsset(packId, question.id, 'audio', { kind: 'blob', bytes: clip, originalName: 'clip.mp3' });
+    engine.attachAsset(packId, question.id, 'answerAudio', { kind: 'blob', bytes: full, originalName: 'full.mp3' });
+
+    const { doc } = await parseSiqBytes(await buildSiqBytes(engine.getDocument(packId)));
+    const saved = doc.rounds[0].themes[0].questions[0];
+    expect(saved.type).toBe('mashup');
+    expect(saved.answer).toBe(question.answer);
+    expect(saved.assets.audio).toMatchObject({ kind: 'blob', hash: sha256Bytes(clip) });
+    expect(saved.assets.answerAudio).toMatchObject({ kind: 'blob', hash: sha256Bytes(full) });
+  });
+
   test('produces deterministic stable IDs across re-parses', async () => {
     const zip = new JSZip();
     zip.file('content.xml', RICH_SIQ_XML);

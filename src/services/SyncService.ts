@@ -3,7 +3,7 @@
  * Single Responsibility: Managing state synchronization between admin and TV screens
  */
 
-import { GameState, BroadcastMessage, RoundData, VideoSyncEvent, SpecialPreviewData } from '../types/index';
+import { GameState, BroadcastMessage, RoundData, VideoSyncEvent, VideoStatus, SpecialPreviewData } from '../types/index';
 import { ISyncProvider } from './sync/ISyncProvider';
 import { BroadcastChannelProvider } from './sync/BroadcastChannelProvider';
 import { PeerSyncProvider } from './sync/PeerSyncProvider';
@@ -122,8 +122,12 @@ export class SyncService {
   }
 
   /**
-   * Send video sync event
+   * Report the TV clock and playback health to the admin window.
    */
+  reportVideo(status: VideoStatus): void {
+    this.broadcast(status);
+  }
+
   syncVideo(event: VideoSyncEvent): void {
     this.broadcast({
       type: 'VIDEO_SYNC',

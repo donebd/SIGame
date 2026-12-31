@@ -92,6 +92,11 @@ export class PeerSyncProvider implements ISyncProvider {
      * Send message to all connected peers
      */
     send(message: BroadcastMessage): void {
+        // The mobile remote displays images and video badges only.
+        if (message.type === 'LOAD_ROUND_DATA' && message.data.videoFiles) {
+            const { videoFiles, ...data } = message.data;
+            message = { ...message, data };
+        }
         this.connections.forEach((conn) => {
             if (conn.open) {
                 conn.send(message);

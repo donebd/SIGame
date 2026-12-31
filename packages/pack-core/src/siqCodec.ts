@@ -956,10 +956,7 @@ export async function buildSiqBytes(
 
         lines.push(`                </param>`);
 
-        const hasAnswerContent = Boolean(
-          (q.answer || aImageRef || aAudioRef || aVideoRef) && q.type !== 'mashup'
-        );
-        if (hasAnswerContent) {
+        if (aImageRef || aAudioRef || aVideoRef || (q.answer && q.type !== 'mashup')) {
           lines.push(`                <param name="answer" type="content">`);
           if (q.answer) {
             lines.push(`                  <item type="text">${escapeXml(q.answer)}</item>`);

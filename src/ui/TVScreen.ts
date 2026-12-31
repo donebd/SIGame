@@ -3,6 +3,7 @@
  * Single Responsibility: Managing TV screen rendering and animations
  */
 
+import { TVVideoPlayer } from '../media/TVVideoPlayer';
 import { BaseUI } from './BaseUI';
 import { GameState, Question, Player, RoundData } from '../types/index';
 import { getTypeIcon, getTypeName, getSpecialTypeName, scaleTextToFit } from '../utils/helpers';
@@ -10,11 +11,12 @@ import { t } from '../utils/i18n';
 import { escapeHtml } from '../utils/html';
 
 export class TVScreen extends BaseUI {
-  private roundData: Record<string, unknown> | null = null;
+  private roundData: RoundData | null = null;
+  private videoUrls: string[] = [];
   private animationLock: Record<string, boolean> = {};
   private lastRoundName: string | null = null;
 
-  constructor() {
+  constructor(private player: TVVideoPlayer) {
     super('game-screen');
   }
 
@@ -33,7 +35,12 @@ export class TVScreen extends BaseUI {
       return;
     }
 
-    // Render state silently
+    if (state.mode !== 'QUESTION' || state.specialMode) {
+      this.player.stop();
+      if (document.body.classList.contains('tv-is-fullscreen')) {
+        document.getElementById('tv-video-fullscreen')?.click();
+      }
+    }
 
     // Always render scoreboard (even if empty)
     this.renderScoreboard(state.players || [], scoreboard);
@@ -726,6 +733,10 @@ export class TVScreen extends BaseUI {
     }
 
     if (!currentQuestion) return;
+    if (this.roundData && this.roundData.questionId !== currentQuestion.id) {
+      this.player.stop();
+      return;
+    }
 
     // Update round info
     const categoryEl = document.getElementById('tv-round-category');
@@ -747,6 +758,9 @@ export class TVScreen extends BaseUI {
     }
 
     // Update UI for question type
+    if (currentQuestion.type !== 'video' && !(state.visible.answer && this.roundData?.answerVideo)) {
+      this.player.stop();
+    }
     this.updateUIForQuestionType(currentQuestion, state);
 
     // Apply text scaling
@@ -1185,64 +1199,36 @@ export class TVScreen extends BaseUI {
     const tvVideo = document.getElementById('tv-video-player') as HTMLVideoElement;
     if (!tvVideo) return;
 
-    // Use roundData from window (set by LOAD_ROUND_DATA message)
-    const roundData = (window as any).roundData || this.roundData;
-    const visible = state.visible || {};
+    const data = this.roundData;
+    if (!data) return;
+    const answer = !!(state.visible.answer && data.answerVideo);
+    const src = answer ? data.answerVideo : data.video;
+    if (!src) return;
 
-    // Determine correct video source: answer video if answer is visible, otherwise question video
-    const videoSrc = (visible.answer && roundData?.answerVideo) ? roundData.answerVideo : roundData?.video;
-
-    if (videoSrc) {
-      const ytId = this.getYouTubeId(videoSrc);
-      const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
-
-      if (ytId) {
-        // Hide standard video element
-        tvVideo.classList.add('hidden');
-        tvVideo.pause();
-
-        // Setup YouTube iframe
-        let iframe = ytIframe;
-        if (!iframe) {
-          iframe = document.createElement('iframe');
-          iframe.id = 'tv-youtube-iframe';
-          iframe.style.width = '100%';
-          iframe.style.height = '60vh';
-          iframe.style.border = 'none';
-          iframe.style.borderRadius = '10px';
-          /* appended by ensureYouTubeIframe */
-        }
-        
-        const { wrapper: ytWrap, iframe: ensuredIframe } = this.ensureYouTubeIframe(tvVideo, !visible.answer); iframe = ensuredIframe; iframe.dataset.shouldPlay = state.isVideoPlaying ? 'true' : 'false'; ytWrap.classList.remove('hidden'); const expectedSrc = this.buildYouTubeEmbedUrl(videoSrc, ytId);
-        if (iframe.src !== expectedSrc) {
-          iframe.src = expectedSrc;
-        }
-        iframe.classList.remove('hidden');
-
-        // Toggle YouTube state
-        if (state.isVideoPlaying) {
-          iframe.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
-        } else {
-          iframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
-        }
-      } else {
-        // Regular video file
-        document.getElementById('tv-youtube-wrapper')?.classList.add('hidden'); if (ytIframe) ytIframe.classList.add('hidden');
-        tvVideo.classList.remove('hidden');
-
-        // Only update src if it's different to avoid reloading
-        if (tvVideo.src !== videoSrc) {
-          tvVideo.src = videoSrc;
-        }
-        if (state.isVideoPlaying) {
-          tvVideo.play().catch((error) => {
-            console.error('TVScreen: Ошибка воспроизведения видео:', error);
-          });
-        } else {
-          tvVideo.pause();
-        }
-      }
+    const ytId = this.getYouTubeId(src);
+    if (ytId) {
+      this.player.stop();
+      tvVideo.classList.add('hidden');
+      const { wrapper, iframe } = this.ensureYouTubeIframe(tvVideo, !state.visible.answer);
+      iframe.dataset.shouldPlay = String(state.isVideoPlaying);
+      wrapper.classList.remove('hidden');
+      const url = this.buildYouTubeEmbedUrl(src, ytId);
+      if (iframe.src !== url) iframe.src = url;
+      iframe.classList.remove('hidden');
+      if (state.isVideoPlaying) this.playVideo();
+      else this.pauseVideo();
+      return;
     }
+
+    const iframe = document.getElementById('tv-youtube-iframe');
+    if (iframe && !iframe.classList.contains('hidden')) {
+      this.pauseVideo();
+      iframe.classList.add('hidden');
+      document.getElementById('tv-youtube-wrapper')?.classList.add('hidden');
+    }
+    tvVideo.classList.remove('hidden');
+    this.player.render(src, data.playbackId, answer, state.isVideoPlaying, data.resumeAt);
+    data.resumeAt = 0;
   }
 
   /**
@@ -1281,50 +1267,7 @@ export class TVScreen extends BaseUI {
     const videoPlayer = videoContent?.querySelector('.video-player');
     if (videoPlayer) videoPlayer.classList.remove('hidden');
 
-    const videoSrc = roundData.answerVideo;
-    const ytId = this.getYouTubeId(videoSrc);
-    const ytIframe = document.getElementById('tv-youtube-iframe') as HTMLIFrameElement | null;
-
-    if (ytId) {
-      tvVideo.classList.add('hidden');
-      tvVideo.pause();
-
-      let iframe = ytIframe;
-      if (!iframe) {
-        iframe = document.createElement('iframe');
-        iframe.id = 'tv-youtube-iframe';
-        iframe.style.width = '100%';
-        iframe.style.height = '60vh';
-        iframe.style.border = 'none';
-        iframe.style.borderRadius = '10px';
-        /* appended by ensureYouTubeIframe */
-      }
-      const { wrapper: ytWrap, iframe: ensuredIframe } = this.ensureYouTubeIframe(tvVideo, !visible.answer); iframe = ensuredIframe; iframe.dataset.shouldPlay = state.isVideoPlaying ? 'true' : 'false'; ytWrap.classList.remove('hidden'); const expectedSrc = this.buildYouTubeEmbedUrl(videoSrc, ytId);
-      if (iframe.src !== expectedSrc) {
-        iframe.src = expectedSrc;
-      }
-      iframe.classList.remove('hidden');
-
-      if (state.isVideoPlaying) {
-        iframe.contentWindow?.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
-      } else {
-        iframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
-      }
-    } else {
-      document.getElementById('tv-youtube-wrapper')?.classList.add('hidden'); if (ytIframe) ytIframe.classList.add('hidden');
-      tvVideo.classList.remove('hidden');
-
-      if (tvVideo.src !== videoSrc) {
-        tvVideo.src = videoSrc;
-      }
-
-      if (state.isVideoPlaying) {
-        tvVideo.play().catch(err => console.error('Answer video play error:', err));
-      } else {
-        tvVideo.pause();
-      }
-    }
-
+    this.handleVideoType(state);
     return true;
   }
 
@@ -1444,7 +1387,19 @@ export class TVScreen extends BaseUI {
   /**
    * Set round data
    */
-  setRoundData(data: Record<string, unknown>): void {
+  setRoundData(data: RoundData): void {
+    // Reconnecting a remote must not restart a clip on an already connected TV.
+    if (this.roundData && this.roundData.playbackId === data.playbackId) return;
+    this.player.stop();
+    this.videoUrls.forEach(url => URL.revokeObjectURL(url));
+    this.videoUrls = [];
+    for (const key of ['video', 'questionVideo', 'answerVideo'] as const) {
+      const file = data.videoFiles?.[key];
+      if (!file) continue;
+      const url = URL.createObjectURL(file);
+      this.videoUrls.push(url);
+      data[key] = url;
+    }
     this.roundData = data;
     (window as any).roundData = data;
   }

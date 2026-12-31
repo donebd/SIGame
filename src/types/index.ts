@@ -123,6 +123,10 @@ export interface FileStorage {
 }
 
 export interface RoundData {
+    questionId: string;
+    playbackId: number;
+    videoFiles?: Partial<Record<'video' | 'questionVideo' | 'answerVideo', Blob>>;
+    resumeAt?: number;
     type: QuestionType;
     category: string;
     score: number;
@@ -133,14 +137,14 @@ export interface RoundData {
     text?: string; // base64
     // Original question media
     audio?: string; // base64
-    video?: string; // base64
+    video?: string; // URL
     // Question media (for text/audio/video types)
     questionImage?: string; // base64
-    questionVideo?: string; // base64
+    questionVideo?: string; // URL
     questionAudio?: string; // base64
     // Answer media (for all types)
     answerImage?: string; // base64
-    answerVideo?: string; // base64
+    answerVideo?: string; // URL
     answerAudio?: string; // base64
     answerOptions?: string[];
 }
@@ -169,7 +173,22 @@ export interface SpecialPreviewData {
     score: number;
 }
 
+export interface VideoStatus {
+    type: 'VIDEO_STATUS';
+    playbackId: number;
+    answer: boolean;
+    currentTime: number;
+    duration: number;
+    paused: boolean;
+    ended: boolean;
+    dropped: number;
+    frames: number;
+    seeks: number;
+    status: 'ready' | 'waiting' | 'recovering' | 'stalled' | 'blocked' | 'error';
+}
+
 export type BroadcastMessage =
+    | VideoStatus
     | { type: 'STATE'; state: GameState }
     | { type: 'LOAD_ROUND_DATA'; data: RoundData }
     | { type: 'REQUEST_SYNC' }

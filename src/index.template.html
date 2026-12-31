@@ -243,6 +243,11 @@
 
                 <div id="video-controls" class="player-controls hidden">
                     <div class="video-player">
+                        <div id="video-mode">
+                            <label><input type="checkbox" id="video-eco"> <span data-i18n="video_eco">Экономичный режим (видео только на ТВ)</span></label>
+                            <details><summary data-i18n="video_stats">Диагностика</summary><output id="video-stats"></output></details>
+                            <span id="video-warning" role="status"></span>
+                        </div>
                         <video id="master-video-display" muted></video>
                         <div class="timeline-container">
                             <button class="btn btn-main" id="video-play-btn-small">▶️</button>
@@ -309,8 +314,6 @@
 
     <!-- TV -->
     <div id="game-screen" class="hidden">
-        <div id="holiday-banner" class="holiday-banner" style="display: none;" data-i18n="new_year_greeting">🎄 С Новым
-            Годом! 🎅</div>
         <div id="holiday-lights" class="holiday-lights"></div>
         <div id="snow-overlay" class="snow-overlay"></div>
         <div id="round-transition-overlay">
@@ -387,6 +390,8 @@
             <div id="tv-special-preview" class="hidden"></div>
         </div>
 
+        <div id="holiday-banner" class="holiday-banner" style="display: none;" data-i18n="new_year_greeting">🎄 С Новым
+            Годом! 🎅</div>
         <div class="tv-footer" id="tv-scoreboard"></div>
     </div>
 
